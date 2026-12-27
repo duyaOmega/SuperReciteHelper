@@ -1,6 +1,9 @@
-from .common import BASE_DIR, CACHE_DIR
+from .common import APP_NAME, BASE_DIR, CACHE_DIR, get_app_storage_dir, get_cache_dir
 
-__ALL__ = [
-    BASE_DIR,
-    CACHE_DIR
+__all__ = [
+    'APP_NAME',
+    'BASE_DIR',
+    'CACHE_DIR',
+    'get_app_storage_dir',
+    'get_cache_dir',
 ]
