@@ -1,10 +1,29 @@
 # Python 缓存
 __pycache__/
 *.py[cod]
+*.pyc
+*$py.class
+
+# 测试与覆盖率
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# 打包与元数据
+*.egg-info/
+dist/
+build/
+*.exe
+/*.spec
+*.spec.bak
 
 # 虚拟环境
 .venv/
 venv/
+
+# 运行缓存
+cache/
 
 # 编辑器配置
 .vscode/
@@ -20,11 +39,6 @@ Thumbs.db
 # 环境变量和密钥
 .env
 .env.local
-
-# 构建产物
-dist/
-build/
-*.spec
 
 # 存档
 save*

@@ -1,0 +1,153 @@
+name: Release Windows Executable
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v6.0.0). Leave empty to use v<APP_VERSION> from src/version.py.'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    outputs:
+      release_tag: ${{ steps.resolve_tag.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install headless Qt system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 \
+            libgl1 \
+            libxkbcommon0 \
+            libdbus-1-3 \
+            libfontconfig1 \
+            libxcb-cursor0 \
+            xvfb
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: requirements.txt
+
+      - name: Resolve release tag
+        id: resolve_tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          ns = {}
+          version_file = Path("src/version.py")
+          exec(compile(version_file.read_text(encoding="utf-8"), str(version_file), "exec"), ns)
+          app_version = str(ns["APP_VERSION"]).strip()
+          expected_tag = f"v{app_version}"
+
+          event_name = os.environ.get("EVENT_NAME", "")
+          input_tag = os.environ.get("INPUT_TAG", "").strip()
+          ref_name = os.environ.get("REF_NAME", "").strip()
+
+          if event_name == "push":
+              release_tag = ref_name
+          elif input_tag:
+              release_tag = input_tag
+          else:
+              release_tag = expected_tag
+
+          if release_tag != expected_tag:
+              print(f"::warning::Release tag '{release_tag}' differs from src/version.py ('{expected_tag}').")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"release_tag={release_tag}\n")
+          print(f"Resolved release_tag={release_tag}")
+          PY
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+
+      - name: Verify web assets are in sync with src/
+        run: python web/tools/build_assets.py --check
+
+      - name: Run test suite
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: xvfb-run -a pytest -v
+
+  build-windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: requirements.txt
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt "pyinstaller>=6.0"
+
+      - name: Build Windows single-file executable and release metadata
+        env:
+          RELEASE_TAG: ${{ needs.test.outputs.release_tag }}
+        run: python packaging/build_windows.py
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: |
+            dist/SuperReciteHelper_v*.exe
+            dist/*.sha256
+            dist/update-manifest.json
+          if-no-files-found: error
+
+  publish-release:
+    needs: [test, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-dist
+          path: dist
+
+      - name: Verify artifact checksums and manifest
+        run: |
+          ls -la dist
+          (cd dist && sha256sum -c *.sha256)
+          cat dist/update-manifest.json
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.test.outputs.release_tag }}
+          name: SuperReciteHelper ${{ needs.test.outputs.release_tag }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/SuperReciteHelper_v*.exe
+            dist/*.sha256
+            dist/update-manifest.json

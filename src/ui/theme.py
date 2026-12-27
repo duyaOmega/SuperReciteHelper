@@ -1,109 +1,398 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""应用主题定义与切换（浅色 / 深色）。
+"""应用主题定义、PyQt6 兼容配色切换与可缩放 QSS 样式生成（浅色 / 深色）。
 
-所有界面样式统一从 token 生成，禁止在 UI 代码里硬编码颜色，
-否则会在另一套主题下出现看不清的文字。
+颜色与排版 token 定义在 ``src/ui/theme_tokens.py``（零 PyQt6 依赖），
+本模块负责桌面端主题状态、字体缩放比例及现代 QSS 组件样式表生成。
 """
 
-from PyQt6.QtCore import Qt
+import re
+from string import Template
 
-LIGHT = {
-    "bg": "#f9fafb",
-    "surface": "#ffffff",
-    "surface_alt": "#f2f4f7",
-    "surface_hover": "#e4e7ec",
-    "border": "#e4e7ec",
-    "input_border": "#d0d5dd",
-    "text": "#101828",
-    "text_secondary": "#344054",
-    "muted": "#667085",
-    "faint": "#98a2b3",
-    "subtle": "#b0b7c3",
-    "primary": "#1570ef",
-    "primary_hover": "#175cd3",
-    "primary_disabled": "#b2ccff",
-    "accent_bg": "#eff8ff",
-    "accent_text": "#1570ef",
-    "ok_bg": "#ecfdf3",
-    "ok_bg_hover": "#d1fae5",
-    "ok_border": "#6ce9a6",
-    "ok_text": "#027a48",
-    "err_bg": "#fff1f0",
-    "err_bg_hover": "#ffe4e6",
-    "err_border": "#fca5a5",
-    "err_text": "#b42318",
-    "warn_text": "#b54708",
-    "grid": "#f2f4f7",
-    "header_bg": "#f9fafb",
-    "add_border": "#b2ccff",
-}
+try:
+    from PyQt6.QtCore import Qt
+except ImportError:  # pragma: no cover - headless / non-Qt environments
+    Qt = None
 
-DARK = {
-    "bg": "#0e1116",
-    "surface": "#171b21",
-    "surface_alt": "#1e242c",
-    "surface_hover": "#272e38",
-    "border": "#262d37",
-    "input_border": "#39414d",
-    "text": "#e8edf3",
-    "text_secondary": "#c6cfda",
-    "muted": "#98a2b3",
-    "faint": "#7c8794",
-    "subtle": "#606a78",
-    "primary": "#3b82f6",
-    "primary_hover": "#5b97f8",
-    "primary_disabled": "#2c466b",
-    "accent_bg": "#182741",
-    "accent_text": "#7cb0ff",
-    "ok_bg": "#10231b",
-    "ok_bg_hover": "#173324",
-    "ok_border": "#2e6f4e",
-    "ok_text": "#63d99b",
-    "err_bg": "#291417",
-    "err_bg_hover": "#381a1f",
-    "err_border": "#7f3d3d",
-    "err_text": "#ff9d9d",
-    "warn_text": "#eab168",
-    "grid": "#222933",
-    "header_bg": "#1c222b",
-    "add_border": "#33507e",
-}
-
-THEMES = {"light": LIGHT, "dark": DARK}
+from .theme_tokens import (
+    DARK,
+    FONT_SCALE_DEFAULT,
+    FONT_SCALE_MAX,
+    FONT_SCALE_MIN,
+    LIGHT,
+    SPACING,
+    THEMES,
+    TYPOGRAPHY,
+    clamp_font_scale,
+    render_css_variables,
+)
 
 _active = "light"
+_font_scale = FONT_SCALE_DEFAULT
 
 
-def active_name():
+def active_name() -> str:
     """返回当前主题名（light / dark）。"""
     return _active
 
 
-def tokens():
+def tokens() -> dict:
     """返回当前主题的颜色 token 表。"""
     return THEMES[_active]
 
 
-def set_active(name):
-    """仅切换内部状态，不触碰应用级配色。"""
+def set_active(name: str) -> str:
+    """仅切换内部主题状态，不触碰应用级配色。"""
     global _active
     if name in THEMES:
         _active = name
+    return _active
 
 
-def apply(app, name):
-    """切换主题：更新内部 token 并同步应用级配色方案。
+def get_font_scale() -> float:
+    """返回当前全局字体缩放比例（0.85 ~ 1.35）。"""
+    return _font_scale
+
+
+def set_font_scale(scale: float) -> float:
+    """设置全局字体缩放比例（自动限制在 0.85 ~ 1.35）。"""
+    global _font_scale
+    _font_scale = clamp_font_scale(scale)
+    return _font_scale
+
+
+def scale_px(value: float, font_scale: float | None = None) -> int:
+    """按当前或指定字体缩放比例缩放像素值。"""
+    factor = _font_scale if font_scale is None else clamp_font_scale(font_scale)
+    return max(1, int(round(float(value) * factor)))
+
+
+def scale_qss(qss: str, font_scale: float | None = None, *, fonts_only: bool = True) -> str:
+    """缩放 QSS 中的字号（默认仅缩放 font-size，保持边框/圆角 crisp）。"""
+    factor = _font_scale if font_scale is None else clamp_font_scale(font_scale)
+    if abs(factor - 1.0) < 1e-6:
+        return qss
+
+    if fonts_only:
+        def _repl_font(match):
+            val = max(9, int(round(float(match.group(1)) * factor)))
+            return f"font-size: {val}px"
+
+        return re.sub(r"font-size\s*:\s*(\d+(?:\.\d+)?)px", _repl_font, qss)
+
+    def _repl_px(match):
+        val = max(1, int(round(float(match.group(1)) * factor)))
+        return f"{val}px"
+
+    return re.sub(r"(\d+(?:\.\d+)?)px", _repl_px, qss)
+
+
+_APP_QSS_TEMPLATE = Template(
+    """
+QMainWindow, QDialog {
+    background-color: $bg;
+    color: $text;
+    font-family: $font_family;
+    font-size: ${fs_base}px;
+}
+QMessageBox {
+    background-color: $surface;
+    color: $text;
+}
+QMessageBox QLabel {
+    color: $text;
+    font-size: ${fs_base}px;
+}
+QToolTip {
+    background-color: $surface;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: ${fs_sm}px;
+}
+QMenu {
+    background-color: $surface;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 8px;
+    padding: 4px;
+}
+QMenu::item {
+    padding: 6px 14px;
+    border-radius: 6px;
+}
+QMenu::item:selected {
+    background-color: $sidebar_active;
+    color: $sidebar_active_text;
+}
+QMenu::separator {
+    height: 1px;
+    background: $border;
+    margin: 4px 8px;
+}
+QSplitter::handle {
+    background-color: $border;
+}
+QSplitter::handle:hover {
+    background-color: $primary;
+}
+QScrollBar:vertical {
+    background: $scrollbar_track;
+    width: 10px;
+    margin: 2px;
+}
+QScrollBar::handle:vertical {
+    background: $scrollbar_thumb;
+    min-height: 28px;
+    border-radius: 4px;
+}
+QScrollBar::handle:vertical:hover {
+    background: $scrollbar_thumb_hover;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+    background: transparent;
+    height: 0px;
+}
+QScrollBar:horizontal {
+    background: $scrollbar_track;
+    height: 10px;
+    margin: 2px;
+}
+QScrollBar::handle:horizontal {
+    background: $scrollbar_thumb;
+    min-width: 28px;
+    border-radius: 4px;
+}
+QScrollBar::handle:horizontal:hover {
+    background: $scrollbar_thumb_hover;
+}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal,
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
+    background: transparent;
+    width: 0px;
+}
+QStatusBar {
+    background-color: $surface;
+    color: $muted;
+    border-top: 1px solid $border;
+    font-size: ${fs_sm}px;
+}
+"""
+)
+
+
+_COMPONENT_TEMPLATES = {
+    "sidebar": Template(
+        "QWidget { background: $sidebar_bg; border-right: 1px solid $border; }"
+    ),
+    "sidebar_item": Template(
+        "QPushButton { background: transparent; color: $text_secondary; border: none;"
+        " border-radius: 8px; padding: 8px 12px; text-align: left; font-size: ${fs_md}px; }"
+        "QPushButton:hover { background: $sidebar_hover; color: $text; }"
+    ),
+    "sidebar_item_active": Template(
+        "QPushButton { background: $sidebar_active; color: $sidebar_active_text;"
+        " border: 1px solid $add_border; border-radius: 8px; padding: 8px 12px;"
+        " text-align: left; font-size: ${fs_md}px; font-weight: 600; }"
+    ),
+    "card": Template(
+        "QFrame { background: $surface; border: 1.5px solid $border; border-radius: 10px; }"
+    ),
+    "card_hover": Template(
+        "QFrame { background: $surface; border: 1.5px solid $border; border-radius: 10px; }"
+        "QFrame:hover { background: $surface_alt; border-color: $input_border; }"
+    ),
+    "card_selected": Template(
+        "QFrame { background: $accent_bg; border: 2px solid $primary; border-radius: 10px; }"
+    ),
+    "card_correct": Template(
+        "QFrame { background: $ok_bg; border: 1.5px solid $ok_border; border-radius: 10px; }"
+    ),
+    "card_wrong": Template(
+        "QFrame { background: $err_bg; border: 1.5px solid $err_border; border-radius: 10px; }"
+    ),
+    "card_dimmed": Template(
+        "QFrame { background: $bg; border: 1.5px solid $border; border-radius: 10px; }"
+    ),
+    "badge": Template(
+        "QLabel { background: $badge_bg; color: $badge_text; font-size: ${fs_sm}px;"
+        " font-weight: 600; padding: 2px 10px; border-radius: 10px; }"
+    ),
+    "badge_ok": Template(
+        "QLabel { background: $ok_bg; color: $ok_text; border: 1px solid $ok_border;"
+        " font-size: ${fs_sm}px; font-weight: 600; padding: 2px 10px; border-radius: 10px; }"
+    ),
+    "badge_err": Template(
+        "QLabel { background: $err_bg; color: $err_text; border: 1px solid $err_border;"
+        " font-size: ${fs_sm}px; font-weight: 600; padding: 2px 10px; border-radius: 10px; }"
+    ),
+    "badge_warn": Template(
+        "QLabel { background: $warning_bg; color: $warn_text; border: 1px solid $warning_border;"
+        " font-size: ${fs_sm}px; font-weight: 600; padding: 2px 10px; border-radius: 10px; }"
+    ),
+    "pill": Template(
+        "QPushButton { background: $surface_alt; color: $text_secondary; border: 1px solid $border;"
+        " border-radius: 14px; padding: 4px 12px; font-size: ${fs_sm}px; font-weight: 500; }"
+        "QPushButton:hover { background: $surface_hover; color: $text; }"
+    ),
+    "pill_active": Template(
+        "QPushButton { background: $primary; color: #ffffff; border: 1px solid $primary;"
+        " border-radius: 14px; padding: 4px 12px; font-size: ${fs_sm}px; font-weight: 600; }"
+        "QPushButton:hover { background: $primary_hover; }"
+    ),
+    "btn_primary": Template(
+        "QPushButton { background: $primary; color: #ffffff; border: none;"
+        " border-radius: 8px; padding: 8px 20px; font-size: ${fs_base}px; font-weight: 600; }"
+        "QPushButton:hover { background: $primary_hover; }"
+        "QPushButton:disabled { background: $primary_disabled; color: #ffffff; }"
+    ),
+    "btn_ghost": Template(
+        "QPushButton { background: $surface_alt; color: $text_secondary; border: 1px solid $input_border;"
+        " border-radius: 8px; padding: 7px 14px; font-size: ${fs_md}px; font-weight: 500; }"
+        "QPushButton:hover { background: $surface_hover; color: $text; }"
+        "QPushButton:disabled { color: $faint; }"
+    ),
+    "btn_danger": Template(
+        "QPushButton { background: $err_bg; color: $err_text; border: 1px solid $err_border;"
+        " border-radius: 8px; padding: 7px 14px; font-size: ${fs_md}px; font-weight: 600; }"
+        "QPushButton:hover { background: $err_bg_hover; }"
+        "QPushButton:disabled { opacity: 0.5; }"
+    ),
+    "btn_header": Template(
+        "QPushButton { background: transparent; color: $muted; border: none;"
+        " font-size: ${fs_md}px; padding: 5px 10px; border-radius: 6px; }"
+        "QPushButton:hover { color: $text; background: $surface_alt; }"
+    ),
+    "input": Template(
+        "QLineEdit, QPlainTextEdit, QTextEdit { border: 1px solid $input_border; border-radius: 8px;"
+        " padding: 7px 11px; font-size: ${fs_base}px; color: $text; background: $surface; }"
+        "QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus { border: 1.5px solid $primary; }"
+    ),
+    "combo": Template(
+        "QComboBox { border: 1px solid $input_border; border-radius: 8px; padding: 6px 12px;"
+        " font-size: ${fs_md}px; color: $text; background: $surface; }"
+        "QComboBox:hover { border-color: $primary; }"
+        "QComboBox::drop-down { border: none; width: 22px; }"
+        "QComboBox QAbstractItemView { background: $surface; color: $text;"
+        " border: 1px solid $border; selection-background-color: $sidebar_active;"
+        " selection-color: $sidebar_active_text; }"
+    ),
+    "table": Template(
+        "QTableWidget, QTableView { border: 1px solid $border; border-radius: 8px;"
+        " gridline-color: $grid; background: $surface; color: $text; font-size: ${fs_md}px;"
+        " selection-background-color: $sidebar_active; selection-color: $sidebar_active_text; }"
+        "QHeaderView::section { background: $header_bg; color: $muted; font-size: ${fs_sm}px;"
+        " font-weight: 600; padding: 7px 8px; border: none; border-bottom: 1px solid $border; }"
+    ),
+    "progress": Template(
+        "QProgressBar { background: $surface_alt; border-radius: 3px; border: none; }"
+        "QProgressBar::chunk { background: $primary; border-radius: 3px; }"
+    ),
+    "dialog": Template(
+        "QDialog { background: $surface; color: $text; }"
+    ),
+    "banner_warn": Template(
+        "QFrame { background: $warning_bg; border: 1px solid $warning_border; border-radius: 8px; }"
+        "QLabel { color: $warn_text; font-size: ${fs_md}px; background: transparent; border: none; }"
+    ),
+}
+
+
+def _template_vars(tk: dict | None = None, font_scale: float | None = None) -> dict:
+    base = dict(tk if tk is not None else tokens())
+    factor = _font_scale if font_scale is None else clamp_font_scale(font_scale)
+    base.update({
+        "font_family": TYPOGRAPHY["font_family"],
+        "mono_family": TYPOGRAPHY["mono_family"],
+        "fs_xs": max(9, int(round(TYPOGRAPHY["size_xs"] * factor))),
+        "fs_sm": max(10, int(round(TYPOGRAPHY["size_sm"] * factor))),
+        "fs_md": max(10, int(round(TYPOGRAPHY["size_md"] * factor))),
+        "fs_base": max(11, int(round(TYPOGRAPHY["size_base"] * factor))),
+        "fs_lg": max(12, int(round(TYPOGRAPHY["size_lg"] * factor))),
+        "fs_xl": max(14, int(round(TYPOGRAPHY["size_xl"] * factor))),
+        "fs_2xl": max(16, int(round(TYPOGRAPHY["size_2xl"] * factor))),
+    })
+    return base
+
+
+def build_app_qss(tk: dict | None = None, font_scale: float | None = None) -> str:
+    """构建应用级 QSS（包含窗口、弹窗、滚动条、菜单与提示样式）。"""
+    return _APP_QSS_TEMPLATE.substitute(_template_vars(tk, font_scale))
+
+
+def build_component_styles(tk: dict | None = None, font_scale: float | None = None) -> dict:
+    """构建现代组件 QSS 样式表字典（侧边栏、卡片、徽章、胶囊、表格、按钮、弹窗等）。"""
+    tv = _template_vars(tk, font_scale)
+    return {k: tpl.substitute(tv) for k, tpl in _COMPONENT_TEMPLATES.items()}
+
+
+def apply(app, name: str, font_scale: float | None = None) -> None:
+    """切换主题：更新内部 token、安全同步应用级配色方案（兼容 PyQt6 6.5–6.8+）并应用全局 QSS。
 
     配色方案影响未显式着色的控件（消息框、滚动条、下拉弹层等）。
     """
     set_active(name)
-    scheme = Qt.ColorScheme.Dark if name == "dark" else Qt.ColorScheme.Light
-    app.styleHints().setColorScheme(scheme)
+    if font_scale is not None:
+        set_font_scale(font_scale)
+
+    if app is None:
+        return
+
+    if Qt is not None and hasattr(app, "styleHints"):
+        hints = app.styleHints()
+        color_scheme_enum = getattr(Qt, "ColorScheme", None)
+        if hints is not None and color_scheme_enum is not None and hasattr(hints, "setColorScheme"):
+            scheme = color_scheme_enum.Dark if _active == "dark" else color_scheme_enum.Light
+            try:
+                hints.setColorScheme(scheme)
+            except Exception:
+                pass
+
+    if hasattr(app, "setStyleSheet"):
+        try:
+            app.setStyleSheet(build_app_qss(tokens(), _font_scale))
+        except Exception:
+            pass
 
 
-def initial(app, saved_name):
-    """决定启动主题：优先用户上次选择，否则跟随系统。"""
+def initial(app, saved_name: str | None) -> str:
+    """决定启动主题：优先用户上次选择，否则安全跟随系统（兼容 PyQt6 6.5–6.8+）。"""
     if saved_name in THEMES:
         return saved_name
-    return "dark" if app.styleHints().colorScheme() == Qt.ColorScheme.Dark else "light"
+    if app is not None and Qt is not None and hasattr(app, "styleHints"):
+        hints = app.styleHints()
+        color_scheme_enum = getattr(Qt, "ColorScheme", None)
+        if hints is not None and color_scheme_enum is not None and hasattr(hints, "colorScheme"):
+            try:
+                if hints.colorScheme() == color_scheme_enum.Dark:
+                    return "dark"
+            except Exception:
+                pass
+    return "light"
+
+
+__all__ = [
+    "DARK",
+    "FONT_SCALE_DEFAULT",
+    "FONT_SCALE_MAX",
+    "FONT_SCALE_MIN",
+    "LIGHT",
+    "SPACING",
+    "THEMES",
+    "TYPOGRAPHY",
+    "active_name",
+    "apply",
+    "build_app_qss",
+    "build_component_styles",
+    "clamp_font_scale",
+    "get_font_scale",
+    "initial",
+    "render_css_variables",
+    "scale_px",
+    "scale_qss",
+    "set_active",
+    "set_font_scale",
+    "tokens",
+]

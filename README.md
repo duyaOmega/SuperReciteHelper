@@ -1,155 +1,240 @@
 # SuperReciteHelper
 
-一个面向日常复习和考试准备的刷题工具（桌面版 + 网页版）。支持**txt, doc, docx文件格式**导入、**自动识别**题型与答案，并根据你的作答情况进行加权抽题，优先复习薄弱点。
+一个面向日常复习、背诵记忆和考试准备的智能刷题助手（**PyQt6 桌面端 + Pyodide 网页端**）。支持多种文档格式自动识别题型、答案与解析，通过改进的错题加权与掌握度衰减算法优先强化薄弱点，并提供多题库工作区、导入前诊断修复与跨端本地隐私运行体验。
 
-当前版本：5.3（2026-10-07）
+- **当前版本**：`v6.0.0`
+- **桌面端下载（Windows）**：前往 [GitHub Releases](https://github.com/duyaOmega/SuperReciteHelper/releases) 下载最新 `SuperReciteHelper_v6.0.0.exe` 及 `.sha256` 校验文件（由 GitHub Actions 自动构建发布）
+- **网页端在线使用**：https://duyaomega.github.io/SuperReciteHelper/ （纯浏览器本地运行，零内置题库，电脑 / 平板 / 手机浏览器均可直接使用）
+- **课程项目资料**：仓库保留原程设大作业报告 [`16-作业报告.pdf`](16-作业报告.pdf) 与演示录屏 [`16组-SuperReciteHelper-录屏演示.mp4`](16组-SuperReciteHelper-录屏演示.mp4)
 
-网页版（Beta）已上线：https://duyaomega.github.io/SuperReciteHelper/ （手机浏览器可直接使用）
-
-录频演示北大网盘链接：https://disk.pku.edu.cn/link/AA83B5FBCDF6C44B9986BE016910421EB3
-
-文件名：16组-SuperReciteHelper-录屏演示.mp4
-
-有效期限：2026-07-31 16:54
+---
 
 ## 0. 项目定位
 
-`SuperReciteHelper` 的目标是把分散在不同文档里的题目自动提取出来，并生成可持续重复刷题的题库，提升复习效率。同时能够统计错误率、根据作答正确率动态调整题目抽取概率，让用户清楚的知道自己在哪些题目上更薄弱，针对性地进行复习。将题库识别整合、刷题练习、错题统计等功能整合到同一个桌面应用中。
+`SuperReciteHelper` 的目标是把分散在不同文档里的题目自动提取、校验并整理为可持续重复练习的题库，帮助学习者聚焦薄弱知识点、减少格式整理成本，将**多格式题库解析、导入前预览修复、多题库工作区、智能刷题与考频统计**整合到同一套轻量工具中。
 
 适用场景：
-- 背诵型课程（如各类政治课）期末复习
-- 职业考试题库训练
-- 记忆型知识点高频回顾
+- 背诵型课程（如政治、思政、文史类课程）期末复习
+- 专业课与计算机类客观题 / 代码题 / 简答题刷题训练
+- 职业资格考试题库训练与错题本导出回顾
 
-## 1. 功能介绍
+---
 
-### 1.1 核心功能
+## 1. 核心功能一览（v6.0.0）
 
-- 多格式导入与识别：支持 txt, doc, docx，当前实现方案基于正则匹配，后续考虑升级为大模型 API
-- 多文件合并：可跨目录多次追加文件并合并为一个题库
-- 多题型支持：单选、多选、判断、填空、简答，用户可点击选项或键盘输入选项，提交后客观题自动判断正误、主观题由用户自已衡量
-- 键盘快捷作答：客观题可直接输入 A/B/C 等字母并回车提交。主观题可在看答案后输入 t/f 自评对错
-- 多样答案标记识别：支持答案行、红色字体、下划线、加粗、背景色等样式线索
-- 手动修题：支持在预览阶段或刷题阶段修改题目与答案，修改可永久保存
-- 错题加权抽题：基于历史作答次数与错误次数动态提高薄弱题出现概率
-- 考频统计：按作答次数、错误次数、错误率等维度查看题目统计
-- 深色/浅色模式：右上角“🌙 深色 / ☀️ 浅色”按钮可即时切换主题，选择会被记住；首次运行跟随系统主题
+### 1.1 桌面端（PyQt6 多题库工作区）
 
-### 1.2 使用流程
+- **多题库工作区与侧边栏**：启动直接进入主界面并自动恢复上次活跃题库（平滑迁移 v5.x 的最近打开记录）；可折叠左侧题库栏支持多科目题库快速切换、新建、重命名、追加合并与删除；支持文件直接**拖放导入**及**跨目录多文件批量合并**。
+- **六种格式解析与样式线索识别**：支持 `.txt`、`.docx`、`.doc`（仅 Windows 本机已安装 Word 时通过 COM 读取）、`.md`（Markdown）、`.pdf`（基于 `pypdf`）及 `.json`（标准题库 JSON）。
+  - `.docx` 采用纯 Python 标准库（`zipfile` + `xml.etree.ElementTree`）按文档顺序解析段落与表格，支持自动编号（`w:numPr`）以及红字、下划线、加粗、高亮等样式线索回退识别，并内置解压体积保护（防 zip-bomb）。
+  - 自动提取题目解析（`解析：` / `答案解析：` / `详解：`），保留代码块多行排版，并修复嵌套小题号、独立 `答案：` 行截断、句中误切分、简答题误判填空、页脚污染选项等历史解析问题。
+- **导入前预览、健康诊断与可选轻量 LLM 修复**：
+  - 后台线程异步解析不卡顿界面，支持切换解析候选策略与一键开关重复题自动去重。
+  - 内置 7 类异常诊断标签（缺少答案、缺少选项、仅 1 个选项、答案超出选项范围、题干过短、重复题、填空未挖空），可在预览表格中直接修题或删题并实时复检。
+  - 可选配置任意 **OpenAI 兼容接口**（默认 DeepSeek `deepseek-chat`，基于 Python 标准库 `urllib` 实现，**无需安装 `openai` 等重型 SDK**），支持“一键 LLM 修复异常题”与整份复杂文档语义解析。
+- **智能抽题引擎与多维练习模式**：
+  - 支持单选、多选、判断、填空、简答五类题型，客观题支持 `A–Z` 最多 26 个选项；提交后自动锁定选项并展示解析。
+  - 升级版 `PracticeSession` 加权抽题：综合错误率、未做题动态提权、**连对掌握度衰减**（修复旧版高错题永久锁死问题）以及单题与重复题组**防连抽冷却**。
+  - 支持按练习范围（**全部 / 错题 / 未做**）、题型筛选，以及**加权随机 / 顺序浏览**模式切换。
+  - 快捷键安全防误触：字母 `A–Z` 选选项、`Enter` 提交/下一题、`t`/`f` 主观题自评、`E` / `Ctrl+E` 编辑题目，严格忽略 `Ctrl`/`Alt`/`Meta` 组合键（不再劫持复制、查找等系统快捷键）。
+- **现代化双主题与可调字号**：浅色 / 深色双主题一键切换并记住偏好（首次运行跟随系统，兼容 PyQt6 6.5–6.12+）；设置中心支持 `85%–135%` 字号实时预览缩放。
+- **升级版题库管理与考频统计**：总览指标卡、覆盖率/正确率进度条、分题型掌握度可视化条；支持全文检索、题型/状态筛选、多维排序、可滚动完整题面查看、跳转练习、**单题库级重置记录**（不影响其他科目），以及将错题集或筛选结果导出为 `.md` / `.txt` / `.json`。
+- **应用内自动更新**：支持启动静默检查与设置页手动检查 GitHub Releases；Windows 打包版支持流式下载（实时进度、速度与取消）、SHA-256 完整性校验及退出后自动备份替换重启；支持配置自定义 GitHub 镜像前缀（如 `https://ghproxy.net/`）加速下载。
 
-1. 启动程序后选择题库文件（支持多次增加文件）。
-  （题库解析需要时间！有数秒无响应是正常现象！）
-2. 点击“开始刷题”按钮进入练习。
-3. 作答后查看结果，系统自动记录历史并调整后续抽题权重。
-4. 可随时查看统计数据，了解自己的薄弱点。
+### 1.2 网页端（Pyodide · 纯浏览器本地运行）
 
-#### 1.2.1 客观题作答流程
+- **零内置题库，纯本地隐私运行**：网页版不再内置任何个人默认题库；上传的 `.docx` / `.txt` / `.md` / `.json` 文件与粘贴文本均在浏览器本地通过 Pyodide 调用与桌面端同源的核心代码解析，**不向任何服务器上传题库数据**。
+- **开箱体验示例**：欢迎页内置可随时载入的 **5 题全题型示例题库**（涵盖单选、多选、判断、填空、简答），方便零成本试用全部功能。
+- **多题库持久化管理**：使用浏览器 `IndexedDB` 本地保存多个题库（支持切换、多文件追加合并、重命名、导出 JSON、删除）并自动恢复上次题库；作答记录与手动修改保存于浏览器本地，单题库重置互不干扰。
+- **完整刷题与移动端优化**：内置导入预览与健康诊断、浏览器内编题/删题、筛选与顺序模式、统计与错题导出（`.md`/`.txt`/`.json`）、字号切换（`小 / 中 / 大`）、首屏无闪烁深浅主题、移动端响应式布局及无障碍（ARIA）键盘支持。
 
+### 1.3 使用流程
+
+#### 客观题作答流程
+
+```text
+下一题 → 显示题目与选项 → 点击或按键选择（A–Z） → 提交答案（Enter）
+  │                                                      │
+  │                                                      ├─ 自动判分并锁定选项
+  │                                                      ├─ 高亮正确 / 错误项并显示解析
+  │                                                      └─ 更新当前题库记录与掌握度
+  └─ 下一题（Enter 或点击按钮）
 ```
-下一题 → 显示题目与选项 → 用户选择选项 → 提交答案
-  │                                         │
-  │                                         ├─ 自动判分
-  │                                         ├─ 高亮正确/错误选项
-  │                                         └─ 更新记录
-  │
-  └─ 下一题（回车或点击按钮）
-```
 
-#### 1.2.2 主观题作答流程
+#### 主观题作答流程
 
-```
-下一题 → 显示题目 → 用户自行作答 → 显示正确答案
-  │                                      │
-  │                                      └─ 用户自评（答对/答错）
-  │                                              │
-  │                                              └─ 更新记录
+```text
+下一题 → 显示题目（填空自动挖空） → 自行作答 → 显示参考答案与解析
+  │                                                  │
+  │                                                  └─ 用户自评（t 答对 / f 答错）
+  │                                                          │
+  │                                                          └─ 更新记录与进度
   └─ 下一题
 ```
 
-### 1.3 题库格式建议
+### 1.4 题库格式建议
 
-为获得更稳定的识别效果，建议：
+虽然 v6.0.0 已大幅增强对 Word 样式、表格与复杂排版的兼容能力，但为了获得最稳定的离线正则解析效果，仍建议：
+- 题号清晰（如 `1.`、`1、`、`（1）`），客观题选项使用规范字母前缀（如 `A.`、`B.`、`C.`、`D.`）。
+- 答案行使用 `答案：` / `参考答案：` / `正确答案：` 标识；如需附带解析可使用 `解析：` / `答案解析：` / `详解：`。
+- 填空题保留明确挖空标识（如下划线 `____`、括号 `（ ）`）或使用 Word 下划线/红字样式标注答案。
+- 遇到结构非常凌乱的文档时，可在导入预览窗口中利用诊断筛选定位异常题，手动微调或启用**可选 LLM 修复**快速整理。
 
-- **尽量少使用Word特殊格式！**（如编号、列表、颜色）。如果识别失败，可以先尝试将全文按纯文本格式保存（这可以通过全选-剪切-黏贴（仅文本）来实现）。
-- 使用清晰题号（如 1. / 1、）。
-- 客观题选项使用 A. B. C. D. 等规范前缀。
-- 答案行尽量使用“答案：”或“参考答案：”标识。
-- 填空题尽量保留明显挖空符号（如下划线、（ ）等）。
-- 如果您的文件无法被程序识别，建议将文件**发送给任意ai**，要求其按照“数字编号+题干+正确答案”的方式整理为txt或docx格式后再导入。尽管本程序尽量增加了识别方式，但仍然有一些格式不同的文件无法被正确解析，此时**使用ai整理题库无疑是良好的选择**！（我们正在考虑是否要外接api处理文档，敬请期待！）
+---
 
-## 2. 运行方式
+## 2. 安装与运行方式
 
-### 方式一：直接运行打包版（推荐普通用户）
+### 方式一：下载 Windows 打包版（推荐普通用户）
 
-仓库中的 SuperReciteHelper_v5.3.exe 为可执行版本，双击即可使用（Windows）。
+> 注：自 v6.0.0 起，仓库不再直接提交大型 `.exe` 二进制文件，所有正式安装包均通过 GitHub Actions 在干净的 `windows-latest` 环境中自动构建并发布。
 
-Mac / Android 用户可先使用「方式三：网页版」；原生 Mac / Android 版本请期待后续开发~
+1. 打开 [GitHub Releases](https://github.com/duyaOmega/SuperReciteHelper/releases) 页面。
+2. 下载最新版本的 `SuperReciteHelper_v<版本号>.exe`（可对照同目录 `.sha256` 校验文件完整性）。
+3. 双击运行即可使用，后续版本可直接在软件「设置 → 自动更新」中一键检测并升级。
 
-### 方式二：运行 Python 源码（推荐开发者）
+macOS / Linux / 手机 / 平板用户可直接使用「方式三：网页版」，或在桌面系统通过「方式二：Python 源码」运行。
 
-1. 准备 Python 3.10+ 环境，未测试更低版本环境，不确定是否兼容
-2. 安装依赖
+### 方式二：运行 Python 源码（推荐开发者 / 跨平台桌面用户）
+
+1. 准备 **Python 3.10+** 环境。
+2. 安装跨平台依赖（`pywin32` 仅在 Windows 下自动安装，Linux / macOS 自动跳过；无需 `python-docx` 或 `openai`）：
 
 ```bash
-pip install PyQt6 python-docx pywin32
+pip install -r requirements.txt
 ```
 
-- PyQt6: 图形界面必要依赖
-- python-docx：解析 docx。
-- pywin32：通过 Word COM 读取 doc（仅 Windows，且本机需安装 Microsoft Word）。
+依赖说明：
+- `PyQt6>=6.5`：桌面端图形界面依赖
+- `pypdf>=4.0`：`.pdf` 文本提取依赖
+- `pywin32`（仅 `win32`）：通过本机 Microsoft Word COM 读取旧版 `.doc` 文件（可选）
 
-3. 运行程序 `python main.py`
+3. 启动桌面应用：
 
-### 方式三：网页版（Beta，手机 / 平板 / 电脑浏览器直接使用）
+```bash
+python main.py
+# 也可直接传入题库文件路径导入：
+# python main.py example/15期中选择.docx
+```
 
-无需安装，浏览器打开 https://duyaomega.github.io/SuperReciteHelper/ 即可刷题。
+### 方式三：网页版（免安装，全平台浏览器直接使用）
 
-- 网页版通过 Pyodide 在浏览器中运行与桌面版相同的核心逻辑（解析、加权抽题、记录统计）
-- 作答记录与主题选择保存在浏览器本地（localStorage），与桌面版互不相通
-- 首次打开需联网下载约 10MB 的 Python 运行时，之后走浏览器缓存
+浏览器访问：https://duyaomega.github.io/SuperReciteHelper/
 
-网页版源码位于 `web/` 目录：题库由 `web/tools/build_assets.py` 从 docx 解析生成 `web/data/bank.json`，页面主题 token 由 `src/ui/theme.py` 生成 `web/theme.css`；推送到 main 分支后由 GitHub Actions 自动部署到 GitHub Pages。
+- 首次打开会从 CDN 加载约 10MB 的 Pyodide Python 运行时（带多 CDN 自动回退与浏览器缓存）。
+- 拖放本地 `.docx` / `.txt` / `.md` / `.json` 文件（或点击“载入示例题库”）即可开始刷题，所有数据均保留在浏览器本地。
 
-## 3. 实现思路
+---
 
-### 3.1 文档解析
+## 3. 开发者指南与 CI/CD 流水线
 
-目前项目使用的是基于正则匹配的解析思路 (`parser.py`)，对源文档的格式有一定要求，参考格式建议见 1.3 节。
-后续将把解析工具完全迁移至基于 DeepSeek API 的实现思路 (`llm_parser.py`)，解析以语义为主，对格式的要求将大幅降低。
+### 3.1 运行自动化测试
 
-### 3.2 题库构建及抽题策略
+安装开发依赖（`pytest`、`pyinstaller`）：
 
-- `question.py`: 将解析得到的字符串转换为前端所需的题目数据格式，并支持手动修改题目信息
-- `question_bank.py`: 存储题目作答记录、手动编辑等信息
-- `session.py`: 加权随机抽题算法，优先抽取错误次数多、错误率高的题目
+```bash
+pip install -e ".[dev]"
+# 或：pip install pytest pyinstaller
+```
 
-#### 3.2.1 数据存储
+运行完整测试套件（包含解析器、LLM 客户端、题库存储、抽题会话、自动更新、主题与打包、PyQt6 无头桌面 UI 及网页胶合层共 95 项测试）：
 
-本程序会在系统用户目录下保存状态与记录（Windows 通常位于 `%APPDATA%/SuperReciteHelper/`），支持历史统计、手动修改的保存和复用。
-共生成如下三个文件：
-- `error_record.json`：作答历史与错误记录。
-- `app_state.json`：最近打开文件等应用状态。
-- `question_edits.json`：手动修改过的题目与答案。
+```bash
+# Linux / macOS 无头环境（或 CI）：
+QT_QPA_PLATFORM=offscreen python -m pytest -v
 
-网页版的对应数据保存在浏览器 localStorage（`srh_web_*` 键），与桌面版相互独立。
+# Windows：
+python -m pytest -v
+```
 
-### 3.3 图形界面
-- `ui_main.py`: 连接前端与后端 `QuizApp`，控制刷题主界面、题库状态与交互变量
-- `ui_pyqt.py`: 图形界面模块 `QuizWindow`，负责主界面布局、显示题目及下一题、提交答案、调用各类弹窗、键盘输入等功能
-- `ui_pyqt_dialogs.py`: 定义各类 PyQt 弹窗（题目编辑、管理修改、考频统计和题目详情）及界面共用常量
-- `theme.py`: 定义浅色/深色两套主题的颜色 token 与切换逻辑，界面样式统一由 token 生成，不硬编码颜色
+### 3.2 同步网页端静态资源
 
-### 3.4 网页版（web/）
+网页端直接复用 `src/core/` 与 `src/ui/theme_tokens.py`（纯标准库、零 PyQt6 依赖）。修改核心模块或主题 token 后，运行以下命令重新生成 `web/pycore/*.py` 与 `web/theme.css`：
 
-网页版不重复实现刷题逻辑，而是通过 Pyodide 把 `src/core` 的解析、抽题、记录逻辑原样跑在浏览器里：
+```bash
+# 生成 / 同步 web/theme.css 与 web/pycore/*.py
+python web/tools/build_assets.py
 
-- `web/index.html` / `web/app.js` / `web/app.css`：网页界面与交互（对应桌面版 `ui_pyqt.py` 的职责）
-- `web/py/web_glue.py`：JS 与 Python 核心的胶合层，以 JSON 字符串为接口，并把存储重定向到 localStorage
-- `web/data/bank.json`、`web/theme.css`、`web/pycore/*.py`：构建产物，由 `web/tools/build_assets.py`（用法：`python web/tools/build_assets.py [题库文档路径]`）生成，随仓库提交
-- `.github/workflows/pages.yml`：push 到 main 后自动部署到 GitHub Pages
+# CI 漂移校验（不同步时返回非零退出码）
+python web/tools/build_assets.py --check
+```
 
+### 3.3 本地构建 Windows 单文件可执行程序
 
-## 4 运行效果图展示
+在 Windows 环境下安装 `requirements.txt` 与 `pyinstaller>=6.0` 后，执行：
+
+```bash
+python packaging/build_windows.py
+```
+
+脚本会读取 `src/version.py` 中的 `APP_VERSION` 并调用 `packaging/SuperReciteHelper.spec`（单文件无控制台窗口、嵌入 `assets/icon.ico`、裁剪未使用的 `QtWebEngine`/`Qt3D`/`QtMultimedia`/`QtSql`/`QtQml`/`QtQuick` 等重型模块），在 `dist/` 下产出：
+- `SuperReciteHelper_v<APP_VERSION>.exe`
+- `SuperReciteHelper_v<APP_VERSION>.exe.sha256`
+- `update-manifest.json`
+
+### 3.4 GitHub Actions 工作流
+
+| 工作流文件 | 触发条件 | 核心职责 |
+|---|---|---|
+| `.github/workflows/ci.yml` | 任意分支 `push`；针对 `main` 的 `pull_request` | 在 Ubuntu 上安装 Python 3.12 与无头 Qt 依赖，校验 `web/tools/build_assets.py --check` 并运行完整 `pytest -v` 测试套件 |
+| `.github/workflows/pages.yml` | `main` 分支修改 `web/**`、`src/core/**`、`src/ui/theme_tokens.py` 或工作流本身；支持手动 `workflow_dispatch` | 使用 Python 3.12 自动执行 `web/tools/build_assets.py` 同步静态资源，随后打包 `web/` 部署至 GitHub Pages |
+| `.github/workflows/release.yml` | 推送 `v*` 标签；支持手动 `workflow_dispatch`（可选填 `tag`） | 三阶段流水线：① Ubuntu 测试与同步门禁 → ② `windows-latest` 运行 `packaging/build_windows.py` 产出 `.exe`/`.sha256`/`update-manifest.json` → ③ 校验 SHA-256 并自动创建/更新 GitHub Release |
+
+---
+
+## 4. 项目架构与数据存储
+
+### 4.1 目录结构
+
+```text
+SuperReciteHelper/
+├── main.py                         # PyQt6 桌面端启动入口（PyInstaller _MEIPASS 资源与图标加载）
+├── assets/icon.ico                 # 应用图标
+├── src/
+│   ├── version.py                  # 版本号与仓库元数据单一真源（APP_VERSION = "6.0.0"）
+│   ├── core/
+│   │   ├── parser.py               # 纯标准库多格式解析引擎（.txt/.docx/.doc/.md/.pdf/.json）、诊断、去重与导出
+│   │   ├── llm_parser.py           # 零外部 SDK 的 OpenAI 兼容 LLM 客户端（异常题修复 / 分块解析）
+│   │   ├── question.py             # 题目数据结构标准化、选项与答案校验解析（支持 A–Z）
+│   │   ├── question_bank.py        # 持久化存储抽象、原子读写、多题库工作区与便携备份包
+│   │   ├── session.py              # PracticeSession 刷题状态机、衰减加权算法与冷却控制
+│   │   └── updater.py              # GitHub Releases 更新检查、镜像前缀、SHA-256 校验与 Windows 自替换
+│   ├── ui/
+│   │   ├── theme_tokens.py         # 浅色/深色颜色 token、字号与间距定义（零 PyQt6 依赖，桌面/网页共用）
+│   │   ├── theme.py                # PyQt6 主题应用、QSS 生成与字号缩放（兼容 Qt 6.5–6.12+）
+│   │   ├── ui_pyqt.py              # 主窗口 QuizWindow（多题库侧边栏、欢迎页、刷题区、快捷键）
+│   │   ├── ui_import_dialog.py     # 导入前预览、异常诊断与一键 LLM 修复弹窗
+│   │   ├── ui_pyqt_dialogs.py      # 题库管理与考频统计、题目编辑、详情查看与手动修改管理弹窗
+│   │   ├── ui_settings_dialog.py   # 外观/字号、自动更新与可选 LLM 设置弹窗
+│   │   └── ui_update_dialog.py     # 发现新版本提示与流式下载更新弹窗
+│   └── utils/common.py             # 懒加载用户数据/缓存目录辅助函数
+├── web/
+│   ├── index.html / app.js / app.css  # 网页端 UI、IndexedDB 多题库管理与交互逻辑
+│   ├── py/web_glue.py              # Pyodide 胶合层（CallbackStorageBackend + PracticeSession JSON API）
+│   ├── pycore/*.py & theme.css     # 由 web/tools/build_assets.py 自动同步生成的静态资源
+│   └── tools/build_assets.py       # 网页静态资源同步与 --check 校验脚本
+├── packaging/
+│   ├── SuperReciteHelper.spec      # PyInstaller Windows 单文件打包配置
+│   └── build_windows.py            # Windows 打包、SHA-256 与 update-manifest.json 生成脚本
+├── tests/                          # pytest 自动化测试套件（95 项测试）
+├── example/                        # 示例题库测试文件
+└── .github/workflows/              # ci.yml / pages.yml / release.yml
+```
+
+### 4.2 数据存储说明
+
+- **桌面端**：保存于系统用户应用数据目录（Windows 为 `%APPDATA%/SuperReciteHelper/`，Linux / macOS 为 `~/.local/share/SuperReciteHelper/`），采用原子写入并在 JSON 损坏时自动备份 `.corrupt`，完全兼容 v5.x 历史文件：
+  - `error_record.json`：题目作答历史、错误次数、连对次数与最近作答时间
+  - `question_edits.json`：手动编辑过的题目与答案覆盖记录
+  - `app_state.json`：主题、字号缩放、最近活跃题库、自动更新与可选 LLM 配置
+  - `workspaces.json` 与 `banks/<bank_id>.json`：多题库工作区元数据与题库内容
+- **网页端**：题库数据持久化保存在浏览器 `IndexedDB` 中，作答记录、手动修改及主题/字号偏好保存在浏览器 `localStorage`（`srh_web_*`），与桌面端相互独立；可通过导出/导入 `.json` 题库在两端间迁移题库内容。
+
+---
+
+## 5. 界面预览与课程项目说明
+
+以下为桌面端主要功能界面参考截图（历史版本截图保留，v6.0.0 在此基础上新增多题库侧边栏、导入预览诊断、设置中心与自动更新界面）：
+
 ![开始界面](figs/welcome.png)
 
 ![刷题界面](figs/exercise.png)
@@ -158,35 +243,24 @@ pip install PyQt6 python-docx pywin32
 
 ![题面编辑界面](figs/edit.png)
 
-## 5 开发过程及后续展望
+> 本项目原为北京大学程设课程第 16 组大作业，仓库内完整保留 [`16-作业报告.pdf`](16-作业报告.pdf) 与 [`16组-SuperReciteHelper-录屏演示.mp4`](16组-SuperReciteHelper-录屏演示.mp4) 作为课程成果存档。
 
-### 5.1 开发记录
-第一份代码由 @RavenX2007 和 ChatGPT 共同编写，当时只针对一种格式进行规划，目的是辅助本人背诵。
-后续该项目拓展成为本小组程设大作业，代码框架由 @RavenX2007 完成，UI部分的升级由 @jih484287-wq 完成，后续的维护和拓展由 @GeorgeZhou 完成。
+---
 
-当前版本：5.3（2026-10-07）
-- 网页版（2026-10-07）：新增基于 Pyodide 的网页版并部署至 GitHub Pages，手机浏览器可直接刷题（当前网页版题库固定为一份指定题库，构建期由 docx 解析生成 bank.json）
-- 5.3: 新增深色/浅色模式，主界面右上角一键切换并记住选择（首次运行跟随系统主题）；修复深色系统下统计、编辑等窗口文字不可见的问题
-- 5.2: 由 @GeorgeZhou 主导，将项目代码重新组织，以便于后续维护和开发，并拓展 LLM 解析器接口
-- 5.1：由 @RavenX2007 进行了一些修复和优化
-- 5.0.x：由 @jih484287-wq 主导开发，重构了UI，由tk改为PyQt。
-- 4.1.x：修复了抽题逻辑，根据作答情况动态大幅加权新题抽取概率。
-- 4.0.0：将原来的单文件拆分为多文件，便于后续开发和维护。
-- 3.2.4：修复了读取题型混杂的大文件时，不能识别出其中的简答题的bug。（来源为作者整理的汉英翻译题库）
-- 3.2.3：支持了表格式的参考答案（来源为程设期中试题）
-- 3.2.2：考频统计界面允许点击打开详细题目。
-- 3.2.1：允许手动修改题目，防止题目识别错误影响使用体验。
-- 3.2.0：增加了保存功能，用户可以直接选择上次的题库。同时修改了错题记录逻辑，使用hash保证错题记录正确。
-- 3.1.3：增加多文件同时导入功能，并修正了部分文件解析错误。
-- 3.1.2：修正了选项解析逻辑，避免选项间格式干扰。
-- 3.1.1：修复了无法识别出正确格式导致整份文件只能读出少量题目的bug
-- 3.1.0：优化了UI，实现了高分辨率
-- 3.0.x：正式开始开发此通用版本，增加了更多题型、文件格式、答案标记方式的支持。
-- 2.x：支持了选择和判断题，但仍只支持txt文件。
-- 1.x：初始版本，仅支持txt文件和简答题。
+## 6. 开发历程
 
-## 5.2 未来计划
-1. 增加更多文件格式的支持，如Markdown等
-  - 扩展支持大概率需要从正则匹配切换至 api 格式化解析，目前已加入基于 DeepSeek API 的解析接口
-2. 优化用户界面和交互体验
-3. 解耦前端和后端，将导入的题库文件首先解析至 json 文件，再统一从 json 文件接入 ui 界面
+第一份代码由 @RavenX2007 和 ChatGPT 共同编写，最初面向个人政治课背诵场景；随后拓展为小组程设大作业，代码框架由 @RavenX2007 完成，UI 重构由 @jih484287-wq 完成，后续架构整理与维护拓展由 @GeorgeZhou 完成。
+
+- **6.0.0（当前版本）**：
+  - **架构与解析引擎全面升级**：修复 10 项正则/XML 解析缺陷；采用纯标准库 `.docx` 解析段落、表格、自动编号与样式线索，新增 `.md` / `.pdf` / `.json` 支持与 7 类导入健康诊断；重写零外部 SDK 依赖的 OpenAI 兼容 LLM 修复客户端（默认 DeepSeek）。
+  - **桌面端多题库工作区与自动更新**：新增侧边栏多题库管理、拖放与多文件合并、异步导入预览诊断弹窗、升级版考频统计与错题导出、可调字号缩放、单题库级重置、应用内 GitHub Releases 自动检测/SHA-256 校验/Windows 自替换更新；移除已废弃的 Tkinter `src/ui/ui_main.py`。
+  - **网页端重塑为纯本地隐私工具**：移除内置个人题库 `web/data/bank.json`，新增浏览器本地多格式导入、IndexedDB 多题库管理、5 题全题型演示题库、浏览器内编题与统计导出，修复 XSS/快捷键/FOUC/移动端适配与无障碍缺陷。
+  - **工程化与自动化发布**：移除仓库中提交的旧 `.exe` 二进制文件，新增 `pyproject.toml`、PyInstaller 打包脚本、95 项 `pytest` 自动化测试及 GitHub Actions `CI / Pages / Release` 全流程。
+- **5.3（2026-10-07）**：新增深色/浅色模式切换与记忆；上线初代基于 Pyodide 的 GitHub Pages 网页版。
+- **5.2**：由 @GeorgeZhou 主导重组项目目录结构，探索 LLM 解析接口。
+- **5.1**：由 @RavenX2007 进行解析修复与细节优化。
+- **5.0.x**：由 @jih484287-wq 主导将桌面端 UI 从 Tkinter 重构为 PyQt6。
+- **4.1.x**：优化抽题算法，动态提升未做新题抽取权重。
+- **4.0.0**：将单文件脚本拆分为模块化多文件结构。
+- **3.x**：支持多题型、表格参考答案、考频统计详情、手动修题、hash 错题记录与多文件导入。
+- **1.x – 2.x**：初始版本，支持 `.txt` 简答、选择与判断题练习。
