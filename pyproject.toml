@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "super-recite-helper"
+version = "6.0.0"
+description = "智能题库解析与刷题记忆助手（PyQt6 桌面端 + Pyodide 网页端）"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "PyQt6>=6.5",
+    "pypdf>=4.0",
+    "pywin32; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pyinstaller>=6.0",
+]
+
+[project.urls]
+Homepage = "https://duyaomega.github.io/SuperReciteHelper/"
+Repository = "https://github.com/duyaOmega/SuperReciteHelper"
+Issues = "https://github.com/duyaOmega/SuperReciteHelper/issues"
+Releases = "https://github.com/duyaOmega/SuperReciteHelper/releases"
+
+[tool.setuptools.packages.find]
+include = ["src*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
