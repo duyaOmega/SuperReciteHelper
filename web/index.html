@@ -1,63 +1,203 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="light" data-font-size="md">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>SuperReciteHelper 网页版</title>
+<meta name="description" content="SuperReciteHelper 网页版：纯浏览器本地解析与刷题工具，支持导入 .docx/.txt/.md/.json 题库、错题加权抽题、多题库持久化与错题导出，数据绝不上传服务器。">
+<title>SuperReciteHelper — 本地智能刷题工具</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231570ef' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 19.5A2.5 2.5 0 0 1 6.5 17H20'/%3E%3Cpath d='M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z'/%3E%3Cpath d='M9 7h6'/%3E%3Cpath d='M9 11h6'/%3E%3C/svg%3E">
+<script>
+(function () {
+  try {
+    var savedTheme = localStorage.getItem('srh_web_theme');
+    var theme = (savedTheme === 'light' || savedTheme === 'dark')
+      ? savedTheme
+      : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.dataset.theme = theme;
+    var savedFont = localStorage.getItem('srh_web_font_size');
+    if (savedFont === 'sm' || savedFont === 'md' || savedFont === 'lg') {
+      document.documentElement.dataset.fontSize = savedFont;
+    }
+  } catch (e) {
+    document.documentElement.dataset.theme = 'light';
+  }
+})();
+</script>
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 
-<div id="loading" class="loading-overlay">
-  <div class="loading-card">
-    <div class="spinner" aria-hidden="true"></div>
-    <div id="loading-text" class="loading-text">正在加载刷题引擎…</div>
-    <div id="loading-sub" class="loading-sub">首次打开需下载约 10MB 的 Python 运行时，之后会走浏览器缓存。</div>
-    <button id="loading-retry" class="btn btn-ghost" hidden>重试</button>
-  </div>
-</div>
-
 <header class="topbar">
   <div class="topbar-left">
-    <span class="app-title">SuperReciteHelper</span>
-    <span id="bank-title" class="bank-title"></span>
+    <h1 class="app-title">
+      <span class="app-logo" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+          <path d="M9 7h6"></path>
+          <path d="M9 11h6"></path>
+        </svg>
+      </span>
+      <span>SuperReciteHelper</span>
+    </h1>
+    <div id="bank-switcher-wrap" class="bank-switcher" hidden>
+      <select id="bank-select" class="bank-select" aria-label="切换当前题库"></select>
+    </div>
+    <button id="banks-btn" type="button" class="topbar-btn" aria-label="题库管理与导入">题库管理 / 导入</button>
   </div>
+
   <div class="topbar-right">
-    <span id="stats-bar" class="stats-bar"></span>
-    <button id="theme-btn" class="icon-btn" title="切换深色 / 浅色模式">🌙</button>
+    <span id="stats-bar" class="stats-bar" hidden></span>
+    <span id="topbar-engine-pill" class="engine-pill" aria-live="polite" hidden>
+      <span class="mini-spinner" aria-hidden="true"></span>
+      <span id="topbar-engine-text">加载引擎中…</span>
+    </span>
+    <div class="font-size-group" role="group" aria-label="题干字号调整">
+      <button type="button" class="font-btn" data-size="sm" aria-label="小号字体" aria-pressed="false">小</button>
+      <button type="button" class="font-btn" data-size="md" aria-label="中号字体" aria-pressed="true">中</button>
+      <button type="button" class="font-btn" data-size="lg" aria-label="大号字体" aria-pressed="false">大</button>
+    </div>
+    <button id="theme-btn" type="button" class="icon-btn" title="切换深色 / 浅色模式" aria-label="切换深色或浅色模式">🌙</button>
   </div>
 </header>
 
 <main class="content">
-  <section class="card">
-    <div class="q-head">
-      <span id="q-number" class="q-number"></span>
-      <span id="q-type" class="q-type" hidden></span>
+  <!-- 欢迎 / 首次导入中心（无本地题库时展示） -->
+  <section id="welcome-view" class="welcome-hub" aria-label="导入题库">
+    <div class="welcome-card">
+      <div class="welcome-hero">
+        <h2 class="welcome-title">本地导入题库，专注高效刷题</h2>
+        <p class="welcome-subtitle">
+          支持单选、多选、判断、填空与简答题自动解析，智能错题加权抽题、分题型掌握度追踪与错题本导出。
+        </p>
+      </div>
+
+      <div
+        id="welcome-dropzone"
+        class="dropzone"
+        role="button"
+        tabindex="0"
+        aria-label="拖拽题库文件到此处，或点击选择文件导入"
+      >
+        <input
+          id="welcome-file-input"
+          type="file"
+          accept=".txt,.docx,.md,.json"
+          multiple
+          hidden
+        >
+        <div class="dropzone-icon" aria-hidden="true">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+        </div>
+        <div class="dropzone-main">拖拽题库文件到此处，或点击选择本地文件</div>
+        <div class="dropzone-sub">可一次选择多个文件自动合并导入</div>
+        <div class="format-chips" aria-label="支持的文件格式">
+          <span class="format-chip">.docx</span>
+          <span class="format-chip">.txt</span>
+          <span class="format-chip">.md</span>
+          <span class="format-chip">.json</span>
+        </div>
+      </div>
+
+      <div class="privacy-badge" role="note">
+        <svg class="privacy-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          <polyline points="9 12 11 14 15 10"></polyline>
+        </svg>
+        <span>纯浏览器本地解析与存储，题库与刷题记录绝不上传服务器</span>
+      </div>
+
+      <div class="welcome-actions">
+        <button id="demo-btn" type="button" class="btn btn-ghost">加载 5 题体验示例</button>
+        <button id="paste-import-btn" type="button" class="btn btn-ghost">粘贴文本快速导入</button>
+      </div>
+
+      <div id="engine-status" class="engine-status" aria-live="polite">
+        <div class="engine-status-left">
+          <span id="engine-spinner" class="mini-spinner" aria-hidden="true"></span>
+          <span id="engine-dot" class="status-dot" hidden aria-hidden="true"></span>
+          <span id="engine-status-text">正在后台初始化浏览器 Python 解析引擎…</span>
+        </div>
+        <button id="engine-retry-btn" type="button" class="btn-inline" hidden>重试加载</button>
+      </div>
     </div>
-    <div id="welcome" class="welcome"></div>
-    <div id="q-text" class="q-text" hidden></div>
-    <div id="options" class="options"></div>
-    <div id="result" class="result" hidden></div>
-    <div id="history" class="history" hidden></div>
   </section>
-  <p class="kb-hint">键盘：输入 A/B/C 选择选项，回车提交；主观题显示答案后输入 t/f 自评；已判分后回车进入下一题。</p>
+
+  <!-- 刷题工作区（加载题库后展示） -->
+  <section id="practice-view" class="practice-view" hidden aria-label="刷题练习区">
+    <!-- 练习筛选栏 -->
+    <div id="filter-bar" class="filter-bar" aria-label="题目筛选与出题顺序">
+      <div class="filter-group">
+        <div class="seg-group" role="group" aria-label="作答范围筛选">
+          <button type="button" class="seg-btn active" data-scope="all" aria-pressed="true">全部</button>
+          <button type="button" class="seg-btn" data-scope="wrong" aria-pressed="false">错题</button>
+          <button type="button" class="seg-btn" data-scope="unseen" aria-pressed="false">未做</button>
+        </div>
+        <select id="filter-type" class="filter-select" aria-label="按题型筛选">
+          <option value="">全部题型</option>
+        </select>
+        <button id="order-toggle" type="button" class="order-btn" aria-pressed="false" title="切换加权抽题与顺序练习">
+          加权抽题
+        </button>
+      </div>
+      <span id="filter-count" class="filter-count" aria-live="polite"></span>
+    </div>
+
+    <!-- 题目卡片 -->
+    <article class="card" aria-label="当前题目">
+      <div class="q-head">
+        <div class="q-head-left">
+          <span id="q-number" class="q-number"></span>
+          <span id="q-source-no" class="q-meta-pill" hidden></span>
+          <span id="q-edited-badge" class="q-meta-pill edited" hidden>已编辑</span>
+        </div>
+        <div class="q-head-right">
+          <span id="q-type" class="q-type" hidden></span>
+          <button id="edit-q-btn" type="button" class="btn-inline" hidden aria-label="编辑当前题目">编辑</button>
+        </div>
+      </div>
+
+      <!-- 筛选为空或题库初始化等待提示 -->
+      <div id="empty-state" class="empty-state" hidden>
+        <p id="empty-state-msg" class="empty-state-msg"></p>
+        <button id="empty-reset-filter-btn" type="button" class="btn btn-primary btn-compact" hidden>查看全部题目</button>
+      </div>
+
+      <div id="q-text" class="q-text" hidden></div>
+      <div id="options" class="options" role="group" aria-label="题目选项"></div>
+      <div id="result" class="result" role="status" aria-live="polite" hidden></div>
+      <div id="explanation" class="explanation" hidden>
+        <div class="explanation-title">题目解析</div>
+        <div id="explanation-body" class="explanation-body"></div>
+      </div>
+      <div id="history" class="history" hidden></div>
+    </article>
+
+    <p class="kb-hint">
+      快捷键：A–Z 选择选项 · Enter 提交 / 进入下一题 · 主观题显示答案后按 T（答对）/ F（答错）自评 · Esc 关闭弹窗
+    </p>
+  </section>
 </main>
 
-<footer class="toolbar">
+<footer id="toolbar" class="toolbar" hidden>
   <div class="toolbar-row">
-    <button id="submit-btn" class="btn btn-primary" disabled>提交答案</button>
-    <button id="next-btn" class="btn btn-ok" disabled>下一题 ▶</button>
+    <button id="submit-btn" type="button" class="btn btn-primary" disabled>提交答案</button>
+    <button id="next-btn" type="button" class="btn btn-ok" disabled>下一题 ▶</button>
   </div>
-  <div class="toolbar-row">
-    <button id="stats-btn" class="btn btn-ghost" disabled>考频统计</button>
-    <button id="reset-btn" class="btn btn-ghost btn-danger" disabled>重置记录</button>
+  <div class="toolbar-row toolbar-row-secondary">
+    <button id="stats-btn" type="button" class="btn btn-ghost" disabled>统计与错题导出</button>
+    <button id="reset-btn" type="button" class="btn btn-ghost btn-danger" disabled>重置本题库记录</button>
   </div>
 </footer>
 
 <div id="modal-root"></div>
-<div id="toast-root" class="toast-root"></div>
+<div id="toast-root" class="toast-root" role="status" aria-live="polite" aria-atomic="true"></div>
 
 <script src="app.js"></script>
 </body>
