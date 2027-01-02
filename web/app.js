@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * SuperReciteHelper 网页版前端（v6.0.0）
+ * SuperReciteHelper 网页版前端（v6.0.1）
  *
  * 架构说明：
  * - 解析、加权抽题、筛选、编辑校验、导出全部复用浏览器内 Pyodide 运行的 srh.core（src/core 副本）。

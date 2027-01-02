@@ -6,13 +6,16 @@
 本模块负责桌面端主题状态、字体缩放比例及现代 QSS 组件样式表生成。
 """
 
+import html
 import re
 from string import Template
 
 try:
     from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QFont
 except ImportError:  # pragma: no cover - headless / non-Qt environments
     Qt = None
+    QFont = None
 
 from .theme_tokens import (
     DARK,
@@ -29,6 +32,11 @@ from .theme_tokens import (
 
 _active = "light"
 _font_scale = FONT_SCALE_DEFAULT
+_APP_QSS_CACHE: dict[tuple[str, float], str] = {}
+_COMPONENT_STYLES_CACHE: dict[tuple[str, float], dict[str, str]] = {}
+_LAST_APPLIED_APP_QSS: str | None = None
+_LAST_APPLIED_APP_FONT_PX: int | None = None
+_LAST_APPLIED_SCHEME: str | None = None
 
 
 def active_name() -> str:
@@ -258,7 +266,7 @@ _COMPONENT_TEMPLATES = {
         "QPushButton { background: $err_bg; color: $err_text; border: 1px solid $err_border;"
         " border-radius: 8px; padding: 7px 14px; font-size: ${fs_md}px; font-weight: 600; }"
         "QPushButton:hover { background: $err_bg_hover; }"
-        "QPushButton:disabled { opacity: 0.5; }"
+        "QPushButton:disabled { background: $surface_alt; color: $faint; border-color: $border; }"
     ),
     "btn_header": Template(
         "QPushButton { background: transparent; color: $muted; border: none;"
@@ -317,22 +325,79 @@ def _template_vars(tk: dict | None = None, font_scale: float | None = None) -> d
     return base
 
 
+def _builtin_theme_key(tk: dict | None) -> str | None:
+    if tk is None:
+        return _active
+    if tk is LIGHT:
+        return "light"
+    if tk is DARK:
+        return "dark"
+    return None
+
+
 def build_app_qss(tk: dict | None = None, font_scale: float | None = None) -> str:
-    """构建应用级 QSS（包含窗口、弹窗、滚动条、菜单与提示样式）。"""
-    return _APP_QSS_TEMPLATE.substitute(_template_vars(tk, font_scale))
+    """构建应用级 QSS（包含窗口、弹窗、滚动条、菜单与提示样式，内置主题自动缓存）。"""
+    factor = _font_scale if font_scale is None else clamp_font_scale(font_scale)
+    tkey = _builtin_theme_key(tk)
+    if tkey is not None:
+        cache_key = (tkey, factor)
+        cached = _APP_QSS_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+        rendered = _APP_QSS_TEMPLATE.substitute(_template_vars(THEMES[tkey], factor))
+        _APP_QSS_CACHE[cache_key] = rendered
+        return rendered
+    return _APP_QSS_TEMPLATE.substitute(_template_vars(tk, factor))
 
 
 def build_component_styles(tk: dict | None = None, font_scale: float | None = None) -> dict:
-    """构建现代组件 QSS 样式表字典（侧边栏、卡片、徽章、胶囊、表格、按钮、弹窗等）。"""
-    tv = _template_vars(tk, font_scale)
+    """构建现代组件 QSS 样式表字典（内置主题自动缓存，避免高频悬停/点击重复渲染模板）。"""
+    factor = _font_scale if font_scale is None else clamp_font_scale(font_scale)
+    tkey = _builtin_theme_key(tk)
+    if tkey is not None:
+        cache_key = (tkey, factor)
+        cached = _COMPONENT_STYLES_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+        tv = _template_vars(THEMES[tkey], factor)
+        rendered = {k: tpl.substitute(tv) for k, tpl in _COMPONENT_STYLES_CACHE_SRC.items()}
+        _COMPONENT_STYLES_CACHE[cache_key] = rendered
+        return rendered
+    tv = _template_vars(tk, factor)
     return {k: tpl.substitute(tv) for k, tpl in _COMPONENT_TEMPLATES.items()}
 
 
-def apply(app, name: str, font_scale: float | None = None) -> None:
-    """切换主题：更新内部 token、安全同步应用级配色方案（兼容 PyQt6 6.5–6.8+）并应用全局 QSS。
+_COMPONENT_STYLES_CACHE_SRC = _COMPONENT_TEMPLATES
 
-    配色方案影响未显式着色的控件（消息框、滚动条、下拉弹层等）。
+
+def format_readable_html(
+    text: str,
+    *,
+    line_height_pct: int = 165,
+    is_code: bool = False,
+) -> str:
+    """将纯文本安全转换为带舒适行距的 QLabel 富文本（自动转义 HTML 特殊字符）。"""
+    raw = str(text or "")
+    if not raw:
+        return ""
+    escaped = html.escape(raw)
+    if is_code:
+        return (
+            f"<pre style='margin:0; white-space:pre-wrap; line-height:{line_height_pct}%;'>"
+            f"{escaped}</pre>"
+        )
+    # 保留多行缩进与空行，同时赋予清晰行距
+    body = escaped.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "<br>")
+    return f"<div style='line-height:{line_height_pct}%;'>{body}</div>"
+
+
+def apply(app, name: str, font_scale: float | None = None) -> None:
+    """切换主题：更新内部 token、同步应用字体与配色方案（兼容 PyQt6 6.5–6.12+）并按需应用全局 QSS。
+
+    对重复相同的 QSS / 配色方案自动跳过，避免无意义的全局控件重绘与卡顿。
     """
+    global _LAST_APPLIED_APP_QSS, _LAST_APPLIED_APP_FONT_PX, _LAST_APPLIED_SCHEME
+
     set_active(name)
     if font_scale is not None:
         set_font_scale(font_scale)
@@ -340,21 +405,35 @@ def apply(app, name: str, font_scale: float | None = None) -> None:
     if app is None:
         return
 
-    if Qt is not None and hasattr(app, "styleHints"):
+    if Qt is not None and hasattr(app, "styleHints") and _LAST_APPLIED_SCHEME != _active:
         hints = app.styleHints()
         color_scheme_enum = getattr(Qt, "ColorScheme", None)
         if hints is not None and color_scheme_enum is not None and hasattr(hints, "setColorScheme"):
             scheme = color_scheme_enum.Dark if _active == "dark" else color_scheme_enum.Light
             try:
                 hints.setColorScheme(scheme)
+                _LAST_APPLIED_SCHEME = _active
             except Exception:
                 pass
 
-    if hasattr(app, "setStyleSheet"):
+    target_px = scale_px(TYPOGRAPHY["size_base"], _font_scale)
+    if QFont is not None and hasattr(app, "font") and hasattr(app, "setFont") and _LAST_APPLIED_APP_FONT_PX != target_px:
         try:
-            app.setStyleSheet(build_app_qss(tokens(), _font_scale))
+            f = QFont(app.font())
+            f.setPixelSize(target_px)
+            app.setFont(f)
+            _LAST_APPLIED_APP_FONT_PX = target_px
         except Exception:
             pass
+
+    if hasattr(app, "setStyleSheet"):
+        qss = build_app_qss(tokens(), _font_scale)
+        if qss != _LAST_APPLIED_APP_QSS:
+            try:
+                app.setStyleSheet(qss)
+                _LAST_APPLIED_APP_QSS = qss
+            except Exception:
+                pass
 
 
 def initial(app, saved_name: str | None) -> str:
@@ -387,6 +466,7 @@ __all__ = [
     "build_app_qss",
     "build_component_styles",
     "clamp_font_scale",
+    "format_readable_html",
     "get_font_scale",
     "initial",
     "render_css_variables",

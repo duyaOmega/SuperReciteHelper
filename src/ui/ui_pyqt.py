@@ -27,6 +27,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QRadioButton,
     QScrollArea,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -93,6 +94,7 @@ class OptionCard(QFrame):
         self.key = key
         self.q_type = q_type
         self._locked = False
+        self._visual_state: str | None = None
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
         layout = QHBoxLayout(self)
@@ -116,6 +118,10 @@ class OptionCard(QFrame):
         self.text_label.setWordWrap(True)
         layout.addWidget(self.text_label, 1)
 
+        ind_sz = theme.scale_px(17)
+        self.indicator.setStyleSheet(
+            f"QRadioButton::indicator, QCheckBox::indicator {{ width: {ind_sz}px; height: {ind_sz}px; }}"
+        )
         self.set_visual_state("default")
 
     def set_locked(self, locked: bool) -> None:
@@ -140,15 +146,13 @@ class OptionCard(QFrame):
         super().mousePressEvent(event)
 
     def set_visual_state(self, state: str) -> None:
+        if state == self._visual_state:
+            return
+        self._visual_state = state
         tk = theme.tokens()
         cs = theme.build_component_styles(tk)
         fs_sm = theme.scale_px(theme.TYPOGRAPHY["size_sm"])
         fs_base = theme.scale_px(theme.TYPOGRAPHY["size_base"])
-        ind_sz = theme.scale_px(17)
-
-        self.indicator.setStyleSheet(
-            f"QRadioButton::indicator, QCheckBox::indicator {{ width: {ind_sz}px; height: {ind_sz}px; }}"
-        )
 
         if state == "selected":
             self.setStyleSheet(cs["card_selected"])
@@ -245,22 +249,28 @@ class BankSidebarItem(QFrame):
         info_col.addWidget(name_lbl)
 
         q_count = int(meta.get("question_count", 0) or 0)
-        sub_lbl = QLabel(f"{q_count} 题  ·  {accuracy_text}")
-        sub_lbl.setStyleSheet(
+        self.sub_lbl = QLabel(f"{q_count} 题  ·  {accuracy_text}")
+        self.sub_lbl.setStyleSheet(
             f"font-size: {fs_xs}px; color: {tk['muted']}; background: transparent; border: none;"
         )
-        info_col.addWidget(sub_lbl)
+        info_col.addWidget(self.sub_lbl)
         layout.addLayout(info_col, 1)
 
         menu_btn = QPushButton("⋯")
-        menu_btn.setFixedSize(26, 26)
+        btn_sz = theme.scale_px(26)
+        menu_btn.setFixedSize(btn_sz, btn_sz)
         menu_btn.setToolTip("题库操作")
         menu_btn.setStyleSheet(
-            f"QPushButton {{ background: transparent; color: {tk['muted']}; border: none; border-radius: 6px; font-size: 15px; }}"
+            f"QPushButton {{ background: transparent; color: {tk['muted']}; border: none; border-radius: 6px; font-size: {theme.scale_px(15)}px; }}"
             f"QPushButton:hover {{ background: {tk['surface_alt']}; color: {tk['text']}; }}"
         )
         menu_btn.clicked.connect(lambda: self._open_context_menu(menu_btn.rect().bottomLeft(), anchor=menu_btn))
         layout.addWidget(menu_btn, 0, Qt.AlignmentFlag.AlignTop)
+
+    def update_summary(self, q_count: int, accuracy_text: str) -> None:
+        """原地更新题数与正确率文案，避免每次提交答案重建整个侧边栏导致卡顿。"""
+        self.meta["question_count"] = int(q_count)
+        self.sub_lbl.setText(f"{int(q_count)} 题  ·  {accuracy_text}")
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -333,6 +343,7 @@ class QuizWindow(QMainWindow):
         self._graded: dict | None = None
         self._subj_state: tuple | None = None
         self._sidebar_visible: bool = True
+        self._sidebar_items: dict[str, BankSidebarItem] = {}
         self._bank_summary_cache: dict[str, tuple[str, str]] = {}
         self._pending_update_info = None
         self._update_check_thread: UpdateCheckThread | None = None
@@ -405,7 +416,7 @@ class QuizWindow(QMainWindow):
 
         # ── 1. 左侧可折叠多题库侧边栏 ───────────────────────────────────
         self.sidebar = QWidget()
-        self.sidebar.setFixedWidth(256)
+        self.sidebar.setFixedWidth(min(360, theme.scale_px(256)))
         self.sidebar.setStyleSheet(
             f"QWidget#workspaceSidebar {{ background: {tk['sidebar_bg']}; border-right: 1px solid {tk['border']}; }}"
         )
@@ -473,23 +484,26 @@ class QuizWindow(QMainWindow):
 
         self.sidebar_toggle_btn = QPushButton("☰")
         self.sidebar_toggle_btn.setToolTip("展开/收起题库侧边栏")
-        self.sidebar_toggle_btn.setFixedWidth(34)
+        self.sidebar_toggle_btn.setFixedWidth(theme.scale_px(36))
         self.sidebar_toggle_btn.setStyleSheet(cs["btn_header"])
         self.sidebar_toggle_btn.clicked.connect(self.toggle_sidebar)
         hl.addWidget(self.sidebar_toggle_btn)
 
         self.source_label = QLabel(self.source_name)
+        self.source_label.setToolTip(self.source_name)
+        self.source_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.source_label.setMinimumWidth(theme.scale_px(96))
         self.source_label.setStyleSheet(
             f"font-size: {fs_base}px; font-weight: 700; color: {tk['text']}; border: none; background: transparent;"
         )
-        hl.addWidget(self.source_label)
+        hl.addWidget(self.source_label, 1)
 
         self.bank_count_badge = QLabel("0 题")
         self.bank_count_badge.setStyleSheet(cs["badge"])
         self.bank_count_badge.setVisible(bool(self.questions))
         hl.addWidget(self.bank_count_badge)
 
-        hl.addStretch(1)
+        hl.addSpacing(6)
 
         self.stats_btn = QPushButton("📊 题库管理与统计")
         self.manage_edits_btn = QPushButton("📝 手动修改")
@@ -629,7 +643,7 @@ class QuizWindow(QMainWindow):
 
         self.welcome_import_btn = QPushButton("+ 导入题库文件（支持多选 / 拖放）")
         self.welcome_import_btn.setStyleSheet(cs["btn_primary"])
-        self.welcome_import_btn.setMinimumHeight(42)
+        self.welcome_import_btn.setMinimumHeight(theme.scale_px(44))
         self.welcome_import_btn.clicked.connect(lambda: self.open_import_dialog(merge=False))
         wcl.addWidget(self.welcome_import_btn)
 
@@ -763,7 +777,7 @@ class QuizWindow(QMainWindow):
         self.explanation_label.setWordWrap(True)
         self.explanation_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.explanation_label.setStyleSheet(
-            f"font-size: {fs_md}px; color: {tk['text']}; background: transparent; border: none;"
+            f"font-size: {fs_base}px; color: {tk['text']}; background: transparent; border: none;"
         )
         expl_l.addWidget(self.explanation_label)
         self.explanation_frame.setVisible(False)
@@ -791,7 +805,7 @@ class QuizWindow(QMainWindow):
 
         self.keyboard_entry = QLineEdit()
         self.keyboard_entry.setPlaceholderText("快捷输入")
-        self.keyboard_entry.setFixedWidth(104)
+        self.keyboard_entry.setFixedWidth(theme.scale_px(120))
         self.keyboard_entry.setStyleSheet(cs["input"])
         self.keyboard_entry.returnPressed.connect(self._process_keyboard_enter)
         bl.addWidget(self.keyboard_entry)
@@ -892,44 +906,64 @@ class QuizWindow(QMainWindow):
         self._bank_summary_cache[bid] = (updated_at, txt)
         return txt
 
-    def _refresh_sidebar(self):
-        while self.sidebar_list_layout.count():
-            item = self.sidebar_list_layout.takeAt(0)
-            w = item.widget()
-            if w is not None:
-                w.deleteLater()
-
-        banks = list_banks()
-        self.sidebar_count_pill.setText(str(len(banks)))
-        self.sidebar_merge_btn.setEnabled(bool(self.active_bank_id))
-
-        if not banks:
-            tk = self._tk
-            fs_sm = theme.scale_px(theme.TYPOGRAPHY["size_sm"])
-            empty_lbl = QLabel("暂无已保存题库\n点击下方按钮或直接拖入文件即可导入")
-            empty_lbl.setWordWrap(True)
-            empty_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            empty_lbl.setStyleSheet(
-                f"font-size: {fs_sm}px; color: {tk['muted']}; padding: 24px 8px; background: transparent;"
-            )
-            self.sidebar_list_layout.addWidget(empty_lbl)
-            self.sidebar_list_layout.addStretch(1)
+    def _update_active_sidebar_summary(self):
+        """原地刷新当前激活题库在侧边栏中的正确率与题数，零读盘、零控件重建。"""
+        bid = self.active_bank_id
+        if not bid:
             return
+        item_w = self._sidebar_items.get(bid)
+        if item_w is None:
+            return
+        stats = self.session.overall_stats()
+        acc_txt = f"正确率 {stats['accuracy']:.0f}%" if stats["attempts"] > 0 else "未开始"
+        updated_at = str((self.active_bank_meta or {}).get("updated_at") or "")
+        self._bank_summary_cache[bid] = (updated_at, acc_txt)
+        item_w.update_summary(stats["total"], acc_txt)
 
-        for meta in banks:
-            bid = meta["id"]
-            acc_txt = self._compute_bank_accuracy_text(meta)
-            item_w = BankSidebarItem(
-                meta,
-                active=(bid == self.active_bank_id),
-                accuracy_text=acc_txt,
-                parent=self.sidebar_list_w,
-            )
-            item_w.clicked.connect(self.load_bank)
-            item_w.action_requested.connect(self._handle_sidebar_bank_action)
-            self.sidebar_list_layout.addWidget(item_w)
+    def _refresh_sidebar(self):
+        self.sidebar_list_w.setUpdatesEnabled(False)
+        try:
+            self._sidebar_items = {}
+            while self.sidebar_list_layout.count():
+                item = self.sidebar_list_layout.takeAt(0)
+                w = item.widget()
+                if w is not None:
+                    w.deleteLater()
 
-        self.sidebar_list_layout.addStretch(1)
+            banks = list_banks()
+            self.sidebar_count_pill.setText(str(len(banks)))
+            self.sidebar_merge_btn.setEnabled(bool(self.active_bank_id))
+
+            if not banks:
+                tk = self._tk
+                fs_sm = theme.scale_px(theme.TYPOGRAPHY["size_sm"])
+                empty_lbl = QLabel("暂无已保存题库\n点击下方按钮或直接拖入文件即可导入")
+                empty_lbl.setWordWrap(True)
+                empty_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                empty_lbl.setStyleSheet(
+                    f"font-size: {fs_sm}px; color: {tk['muted']}; padding: 24px 8px; background: transparent;"
+                )
+                self.sidebar_list_layout.addWidget(empty_lbl)
+                self.sidebar_list_layout.addStretch(1)
+                return
+
+            for meta in banks:
+                bid = meta["id"]
+                acc_txt = self._compute_bank_accuracy_text(meta)
+                item_w = BankSidebarItem(
+                    meta,
+                    active=(bid == self.active_bank_id),
+                    accuracy_text=acc_txt,
+                    parent=self.sidebar_list_w,
+                )
+                item_w.clicked.connect(self.load_bank)
+                item_w.action_requested.connect(self._handle_sidebar_bank_action)
+                self.sidebar_list_layout.addWidget(item_w)
+                self._sidebar_items[bid] = item_w
+
+            self.sidebar_list_layout.addStretch(1)
+        finally:
+            self.sidebar_list_w.setUpdatesEnabled(True)
 
     def _handle_sidebar_bank_action(self, bank_id: str, action: str):
         if action == "merge":
@@ -1192,6 +1226,7 @@ class QuizWindow(QMainWindow):
 
     def _enter_practice_mode(self, *, auto_pick: bool = True):
         self.source_label.setText(self.source_name)
+        self.source_label.setToolTip(self.source_name)
         self.bank_count_badge.setText(f"{len(self.questions)} 题")
         self.bank_count_badge.setVisible(True)
         self.filter_prog_bar.setVisible(True)
@@ -1297,7 +1332,8 @@ class QuizWindow(QMainWindow):
     def _show_explanation(self, explanation: str):
         text = str(explanation or "").strip()
         if text:
-            self.explanation_label.setText(text)
+            self.explanation_label.setTextFormat(Qt.TextFormat.RichText)
+            self.explanation_label.setText(theme.format_readable_html(text, line_height_pct=165))
             self.explanation_frame.setVisible(True)
         else:
             self.explanation_label.setText("")
@@ -1344,6 +1380,13 @@ class QuizWindow(QMainWindow):
         if q is None:
             return
 
+        self.question_card.setUpdatesEnabled(False)
+        try:
+            self._display_question_inner(q)
+        finally:
+            self.question_card.setUpdatesEnabled(True)
+
+    def _display_question_inner(self, q: dict):
         tk = self._tk
         fs_base = theme.scale_px(theme.TYPOGRAPHY["size_base"])
         fs_lg = theme.scale_px(theme.TYPOGRAPHY["size_lg"])
@@ -1371,9 +1414,14 @@ class QuizWindow(QMainWindow):
         question_text = str(q.get("text", "") or "")
         if q_type == "blank":
             question_text = mask_blank_question_text(question_text, q.get("answer", ""))
-        self.question_label.setText(question_text)
 
-        if _looks_like_code(question_text):
+        is_code = _looks_like_code(question_text)
+        self.question_label.setTextFormat(Qt.TextFormat.RichText)
+        self.question_label.setText(
+            theme.format_readable_html(question_text, line_height_pct=150 if is_code else 165, is_code=is_code)
+        )
+
+        if is_code:
             self.question_label.setStyleSheet(
                 f"background: {tk['code_bg']}; border: 1px solid {tk['border']}; border-radius: 10px;"
                 f" padding: 14px 18px; font-size: {fs_base}px; color: {tk['text']};"
@@ -1462,7 +1510,12 @@ class QuizWindow(QMainWindow):
                 f" padding: 4px 2px; font-size: {fs_base}px;"
             )
         self.result_label.setStyleSheet(style)
-        self.result_label.setText(text)
+        if text and "\n" in text:
+            self.result_label.setTextFormat(Qt.TextFormat.RichText)
+            self.result_label.setText(theme.format_readable_html(text, line_height_pct=165))
+        else:
+            self.result_label.setTextFormat(Qt.TextFormat.PlainText)
+            self.result_label.setText(text)
         self.result_label.setVisible(bool(text))
 
     # ── 客观题 / 主观题判分（修复 Audit Bug #2, #3, #4） ────────────────────
@@ -1515,7 +1568,7 @@ class QuizWindow(QMainWindow):
         self._mark_objective_result(correct, set(res["selected"]), is_correct)
         self._show_explanation(res.get("explanation", ""))
         self._update_stats()
-        self._refresh_sidebar()
+        self._update_active_sidebar_summary()
 
     def _mark_objective_result(self, correct: set[str], selected: set[str], is_correct: bool):
         self._lock_objective_options()
@@ -1578,26 +1631,30 @@ class QuizWindow(QMainWindow):
 
     def _render_subjective_result(self, state: tuple):
         """渲染主观题状态：("revealed",) 已展示参考答案 / ("graded", bool) 已自评。"""
-        answer = format_answer_text(self.current_q.get("answer")) or "（暂未提供标准答案）"
-        explanation = str(self.current_q.get("explanation", "") or "")
-        if state[0] == "revealed":
-            self._set_result_banner(f"参考答案：\n{answer}", kind="reveal")
-            if not self.subjective_buttons:
-                self._add_subjective_buttons()
-            self.submit_btn.setEnabled(False)
-            self._show_explanation(explanation)
-        else:
-            is_correct = bool(state[1])
-            if not self.subjective_buttons:
-                self._add_subjective_buttons()
-            self._disable_subjective_buttons()
-            self._set_result_banner(
-                f"参考答案：\n{answer}\n\n已记录：{'答对 ✓' if is_correct else '答错 ✗'}",
-                kind="ok" if is_correct else "err",
-            )
-            self.submit_btn.setEnabled(False)
-            self._show_explanation(explanation)
-            self._update_current_history_label()
+        self.question_card.setUpdatesEnabled(False)
+        try:
+            answer = format_answer_text(self.current_q.get("answer")) or "（暂未提供标准答案）"
+            explanation = str(self.current_q.get("explanation", "") or "")
+            if state[0] == "revealed":
+                self._set_result_banner(f"参考答案：\n{answer}", kind="reveal")
+                if not self.subjective_buttons:
+                    self._add_subjective_buttons()
+                self.submit_btn.setEnabled(False)
+                self._show_explanation(explanation)
+            else:
+                is_correct = bool(state[1])
+                if not self.subjective_buttons:
+                    self._add_subjective_buttons()
+                self._disable_subjective_buttons()
+                self._set_result_banner(
+                    f"参考答案：\n{answer}\n\n已记录：{'答对 ✓' if is_correct else '答错 ✗'}",
+                    kind="ok" if is_correct else "err",
+                )
+                self.submit_btn.setEnabled(False)
+                self._show_explanation(explanation)
+                self._update_current_history_label()
+        finally:
+            self.question_card.setUpdatesEnabled(True)
 
     def _submit_subjective_result(self, is_correct: bool):
         if not self.current_q or self.submitted:
@@ -1609,7 +1666,7 @@ class QuizWindow(QMainWindow):
         self._render_subjective_result(self._subj_state)
         self._update_current_history_label()
         self._update_stats()
-        self._refresh_sidebar()
+        self._update_active_sidebar_summary()
 
     # ── 作用域重置、编辑与管理弹窗（修复 Audit Bug #2） ─────────────────────
 
@@ -1751,15 +1808,37 @@ class QuizWindow(QMainWindow):
         self._rebuild_for_theme()
 
     def _rebuild_for_theme(self):
-        """主题或字号缩放变更后重建界面，完整保留当前工作区与作答状态。"""
+        """主题或字号缩放变更后重建界面，完整保留当前工作区、作答状态与滚动位置（防闪烁卡顿）。"""
+        scroll_pos = (
+            self.scroll_area.verticalScrollBar().value()
+            if hasattr(self, "scroll_area") and self.scroll_area is not None
+            else 0
+        )
         snapshot = self._view_snapshot()
-        if self.option_group is not None:
-            self.option_group.setParent(None)
-            self.option_group = None
-        self._build_ui()
-        self._update_window_title()
-        self._refresh_sidebar()
-        self._restore_view(snapshot)
+        self.setUpdatesEnabled(False)
+        try:
+            if self.option_group is not None:
+                self.option_group.setParent(None)
+                self.option_group = None
+            self._build_ui()
+            self._update_window_title()
+            self._refresh_sidebar()
+            self._restore_view(snapshot)
+            if scroll_pos > 0 and hasattr(self, "scroll_area") and self.scroll_area is not None:
+                self.scroll_area.verticalScrollBar().setValue(scroll_pos)
+        finally:
+            self.setUpdatesEnabled(True)
+
+    def adjust_font_scale(self, delta: float | None = None, *, reset: bool = False):
+        """快捷调整全局字号缩放（支持 Ctrl++ / Ctrl+- / Ctrl+0）。"""
+        app = QApplication.instance()
+        current = theme.get_font_scale()
+        target = theme.FONT_SCALE_DEFAULT if reset else theme.clamp_font_scale(current + (delta or 0.0))
+        if abs(target - current) < 1e-6:
+            return
+        theme.apply(app, theme.active_name(), font_scale=target)
+        update_app_state(font_scale=target)
+        self._rebuild_for_theme()
 
     def _view_snapshot(self) -> dict:
         return {
@@ -1972,10 +2051,20 @@ class QuizWindow(QMainWindow):
             mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier)
         )
 
-        # Ctrl+E 始终打开编辑当前题
-        if (mods & Qt.KeyboardModifier.ControlModifier) and event.key() == Qt.Key.Key_E:
-            if self.current_q is not None:
-                self.edit_current_question()
+        # Ctrl+E 始终打开编辑当前题；Ctrl++ / Ctrl+- / Ctrl+0 快捷缩放字号
+        if mods & Qt.KeyboardModifier.ControlModifier:
+            if event.key() == Qt.Key.Key_E:
+                if self.current_q is not None:
+                    self.edit_current_question()
+                    return
+            elif event.key() in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
+                self.adjust_font_scale(+0.05)
+                return
+            elif event.key() == Qt.Key.Key_Minus:
+                self.adjust_font_scale(-0.05)
+                return
+            elif event.key() == Qt.Key.Key_0:
+                self.adjust_font_scale(reset=True)
                 return
 
         if has_cmd_mod:

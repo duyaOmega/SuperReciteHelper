@@ -52,8 +52,11 @@ def _now_iso() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def _atomic_write_json(path: str, data) -> None:
-    """原子写入 JSON：先写同目录临时文件再 os.replace，避免中途崩溃损坏原文件。"""
+def _atomic_write_json(path: str, data, *, fsync: bool = False) -> None:
+    """原子写入 JSON：先写同目录临时文件再 os.replace，避免中途崩溃损坏原文件。
+
+    默认不在 UI 线程做同步 os.fsync()，消除 Windows NTFS 每次作答时的磁盘刷盘卡顿。
+    """
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
         os.makedirs(parent, exist_ok=True)
@@ -63,10 +66,11 @@ def _atomic_write_json(path: str, data) -> None:
         with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
             f.flush()
-            try:
-                os.fsync(f.fileno())
-            except OSError:
-                pass
+            if fsync:
+                try:
+                    os.fsync(f.fileno())
+                except OSError:
+                    pass
         os.replace(tmp_path, path)
     except Exception:
         try:

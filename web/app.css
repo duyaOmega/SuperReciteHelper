@@ -8,6 +8,7 @@
   --footer-h: 0px;
   --q-font-size: 17px;
   --opt-font-size: 15px;
+  --expl-font-size: 14.5px;
   --font: "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", "Consolas", "SFMono-Regular", monospace;
 }
@@ -18,16 +19,19 @@
 :root[data-font-size="sm"] {
   --q-font-size: 15px;
   --opt-font-size: 14px;
+  --expl-font-size: 13.5px;
 }
 
 :root[data-font-size="md"] {
   --q-font-size: 17px;
   --opt-font-size: 15px;
+  --expl-font-size: 14.5px;
 }
 
 :root[data-font-size="lg"] {
   --q-font-size: 20px;
   --opt-font-size: 17px;
+  --expl-font-size: 16.5px;
 }
 
 [hidden] { display: none !important; }
@@ -854,7 +858,7 @@ textarea {
 }
 
 .explanation-body {
-  font-size: 14.5px;
+  font-size: var(--expl-font-size);
   line-height: 1.75;
   color: var(--text-secondary);
   white-space: pre-wrap;

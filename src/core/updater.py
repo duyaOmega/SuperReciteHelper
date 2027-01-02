@@ -19,7 +19,7 @@ try:
     from ..version import APP_NAME, APP_VERSION, GITHUB_REPO_SLUG, RELEASES_URL
 except Exception:
     APP_NAME = "SuperReciteHelper"
-    APP_VERSION = "6.0.0"
+    APP_VERSION = "6.0.1"
     GITHUB_REPO_SLUG = "duyaOmega/SuperReciteHelper"
     RELEASES_URL = "https://github.com/duyaOmega/SuperReciteHelper/releases"
 

@@ -262,10 +262,15 @@ class QuestionDetailDialog(QDialog):
         bl.addWidget(stem_title)
 
         stem_text = str(self.question.get("text", "") or "")
-        stem_box = QLabel(stem_text)
+        stem_is_code = _looks_like_code(stem_text)
+        stem_box = QLabel()
         stem_box.setWordWrap(True)
+        stem_box.setTextFormat(Qt.TextFormat.RichText)
+        stem_box.setText(
+            theme.format_readable_html(stem_text, line_height_pct=150 if stem_is_code else 165, is_code=stem_is_code)
+        )
         stem_box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        if _looks_like_code(stem_text):
+        if stem_is_code:
             stem_box.setStyleSheet(
                 f"background: {tk['code_bg']}; border: 1px solid {tk['border']}; border-radius: 10px;"
                 f" padding: 14px 16px; color: {tk['text']}; font-size: {fs_base}px;"
@@ -327,8 +332,10 @@ class QuestionDetailDialog(QDialog):
         bl.addWidget(ans_title)
 
         ans_text = format_answer_text(self.question.get("answer")) or "（暂未提供标准答案）"
-        ans_box = QLabel(ans_text)
+        ans_box = QLabel()
         ans_box.setWordWrap(True)
+        ans_box.setTextFormat(Qt.TextFormat.RichText)
+        ans_box.setText(theme.format_readable_html(ans_text, line_height_pct=165))
         ans_box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         ans_box.setStyleSheet(
             f"background: {tk['ok_bg']}; border: 1px solid {tk['ok_border']}; border-radius: 10px;"
@@ -343,12 +350,14 @@ class QuestionDetailDialog(QDialog):
             expl_title.setStyleSheet(f"font-size: {fs_sm}px; font-weight: 600; color: {tk['muted']};")
             bl.addWidget(expl_title)
 
-            expl_box = QLabel(explanation)
+            expl_box = QLabel()
             expl_box.setWordWrap(True)
+            expl_box.setTextFormat(Qt.TextFormat.RichText)
+            expl_box.setText(theme.format_readable_html(explanation, line_height_pct=165))
             expl_box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             expl_box.setStyleSheet(
                 f"background: {tk['accent_bg']}; border: 1px solid {tk['add_border']}; border-radius: 10px;"
-                f" padding: 12px 16px; color: {tk['text']}; font-size: {fs_md}px;"
+                f" padding: 12px 16px; color: {tk['text']}; font-size: {fs_base}px;"
             )
             bl.addWidget(expl_box)
 
@@ -493,7 +502,7 @@ class QuestionEditDialog(QDialog):
             f"QPushButton {{ background: {tk['err_bg']}; color: {tk['err_text']}; border: 1px solid {tk['err_border']};"
             f" border-radius: 6px; font-size: {fs_lg}px; font-weight: 700; }}"
             f"QPushButton:hover {{ background: {tk['err_bg_hover']}; }}"
-            f"QPushButton:disabled {{ opacity: 0.4; }}"
+            f"QPushButton:disabled {{ background: {tk['surface_alt']}; color: {tk['faint']}; border-color: {tk['border']}; }}"
         )
         self._btn_add_opt_style = (
             f"QPushButton {{ background: transparent; color: {tk['primary']};"
@@ -518,9 +527,10 @@ class QuestionEditDialog(QDialog):
         tb.addWidget(title_lbl)
         tb.addStretch(1)
         close_x = QPushButton("×")
-        close_x.setFixedSize(28, 28)
+        x_sz = theme.scale_px(28)
+        close_x.setFixedSize(x_sz, x_sz)
         close_x.setStyleSheet(
-            f"QPushButton {{ background: transparent; color: {tk['faint']}; border: none; font-size: 20px; }}"
+            f"QPushButton {{ background: transparent; color: {tk['faint']}; border: none; font-size: {theme.scale_px(20)}px; }}"
             f"QPushButton:hover {{ color: {tk['text']}; }}"
         )
         close_x.clicked.connect(self.reject)
@@ -715,7 +725,7 @@ class QuestionEditDialog(QDialog):
         rl.setSpacing(8)
 
         prefix = QLabel(letter)
-        prefix.setFixedWidth(26)
+        prefix.setFixedWidth(theme.scale_px(28))
         prefix.setStyleSheet(self._opt_prefix_style)
         rl.addWidget(prefix)
 
@@ -725,7 +735,8 @@ class QuestionEditDialog(QDialog):
         rl.addWidget(edit, 1)
 
         del_btn = QPushButton("−")
-        del_btn.setFixedSize(34, 34)
+        del_sz = theme.scale_px(34)
+        del_btn.setFixedSize(del_sz, del_sz)
         del_btn.setEnabled(enabled)
         del_btn.setStyleSheet(self._btn_del_style)
 
@@ -1060,6 +1071,7 @@ class BankManagerStatsDialog(QDialog):
         self.table.setAlternatingRowColors(False)
         self.table.setSortingEnabled(True)
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(theme.scale_px(36))
         self.table.setStyleSheet(cs["table"])
         self.table.horizontalHeader().setSectionResizeMode(8, QHeaderView.ResizeMode.Stretch)
         self.table.cellDoubleClicked.connect(lambda _r, _c: self.show_selected_detail())
@@ -1296,44 +1308,48 @@ class BankManagerStatsDialog(QDialog):
         self.match_count_lbl.setText(f"显示 {len(data)} / {len(self.questions)} 题")
 
         was_sorting = self.table.isSortingEnabled()
+        self.table.setUpdatesEnabled(False)
         self.table.setSortingEnabled(False)
-        self.table.setRowCount(len(data))
+        try:
+            self.table.setRowCount(len(data))
 
-        for row_idx, r in enumerate(data):
-            preview = r["text"]
-            if len(preview) > 95:
-                preview = preview[:95] + "…"
+            for row_idx, r in enumerate(data):
+                preview = r["text"]
+                if len(preview) > 95:
+                    preview = preview[:95] + "…"
 
-            qid_int = int(r["id"]) if str(r["id"]).isdigit() else row_idx + 1
-            items = [
-                _NumericTableItem(str(row_idx + 1), row_idx + 1),
-                _NumericTableItem(str(r["id"]), qid_int),
-                QTableWidgetItem(r["type_label"]),
-                QTableWidgetItem(r["status_label"]),
-                _NumericTableItem(str(r["attempts"]), r["attempts"]),
-                _NumericTableItem(str(r["errors"]), r["errors"]),
-                _NumericTableItem(f"{r['error_rate']:.0f}%", r["error_rate"]),
-                _NumericTableItem(str(r["streak"]), r["streak"]),
-                QTableWidgetItem(preview),
-            ]
-            # 在题号列保存题目 id 供点击后精准反查
-            items[1].setData(Qt.ItemDataRole.UserRole, r["id"])
+                qid_int = int(r["id"]) if str(r["id"]).isdigit() else row_idx + 1
+                items = [
+                    _NumericTableItem(str(row_idx + 1), row_idx + 1),
+                    _NumericTableItem(str(r["id"]), qid_int),
+                    QTableWidgetItem(r["type_label"]),
+                    QTableWidgetItem(r["status_label"]),
+                    _NumericTableItem(str(r["attempts"]), r["attempts"]),
+                    _NumericTableItem(str(r["errors"]), r["errors"]),
+                    _NumericTableItem(f"{r['error_rate']:.0f}%", r["error_rate"]),
+                    _NumericTableItem(str(r["streak"]), r["streak"]),
+                    QTableWidgetItem(preview),
+                ]
+                # 在题号列保存题目 id 供点击后精准反查
+                items[1].setData(Qt.ItemDataRole.UserRole, r["id"])
 
-            if r["status_code"] == "mastered":
-                items[3].setForeground(QColor(tk["ok_text"]))
-            elif r["errors"] > 0:
-                items[3].setForeground(QColor(tk["err_text"]))
-            else:
-                items[3].setForeground(QColor(tk["muted"]))
+                if r["status_code"] == "mastered":
+                    items[3].setForeground(QColor(tk["ok_text"]))
+                elif r["errors"] > 0:
+                    items[3].setForeground(QColor(tk["err_text"]))
+                else:
+                    items[3].setForeground(QColor(tk["muted"]))
 
-            for col, item in enumerate(items):
-                if col in (0, 1, 4, 5, 6, 7):
-                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                self.table.setItem(row_idx, col, item)
+                for col, item in enumerate(items):
+                    if col in (0, 1, 4, 5, 6, 7):
+                        item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                    self.table.setItem(row_idx, col, item)
 
-        self.table.resizeColumnsToContents()
-        self.table.horizontalHeader().setSectionResizeMode(8, QHeaderView.ResizeMode.Stretch)
-        self.table.setSortingEnabled(was_sorting)
+            self.table.resizeColumnsToContents()
+            self.table.horizontalHeader().setSectionResizeMode(8, QHeaderView.ResizeMode.Stretch)
+        finally:
+            self.table.setSortingEnabled(was_sorting)
+            self.table.setUpdatesEnabled(True)
 
     def refresh_all(self):
         self.question_map = {q.get("id"): q for q in self.questions}
@@ -1530,6 +1546,7 @@ class ManualEditsDialog(QDialog):
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(theme.scale_px(36))
         self.table.setStyleSheet(cs["table"])
         self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         self.table.cellDoubleClicked.connect(lambda _r, _c: self.view_selected())

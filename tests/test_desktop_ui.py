@@ -839,6 +839,26 @@ class TestDialogs:
         finally:
             _close_widget(qapp, dlg2)
 
+        # 3) Active mouse drag (sliderDown=True) updates preview without rebuilding main window until release
+        drag_callbacks = {"n": 0}
+        dlg3 = SettingsDialog(
+            on_appearance_changed=lambda: drag_callbacks.__setitem__("n", drag_callbacks["n"] + 1)
+        )
+        try:
+            dlg3.scale_slider.setSliderDown(True)
+            for pct in range(95, 136, 5):
+                dlg3.scale_slider.setValue(pct)
+            assert drag_callbacks["n"] == 0
+            assert dlg3.scale_value_lbl.text() == "135%"
+
+            dlg3.scale_slider.setSliderDown(False)
+            qapp.processEvents()
+            assert drag_callbacks["n"] == 1
+            assert theme.get_font_scale() == 1.35
+            dlg3.reject()
+        finally:
+            _close_widget(qapp, dlg3)
+
     def test_update_available_dialog_source_and_frozen_http_download(
         self, qapp, start_http_server, tmp_path: Path, monkeypatch
     ):

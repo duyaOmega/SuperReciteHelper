@@ -17,7 +17,7 @@ def _load_app_metadata(repo_root: Path) -> tuple[str, str]:
         )
     app_name = str(namespace.get("APP_NAME") or "SuperReciteHelper")
     app_version = str(
-        namespace.get("APP_VERSION") or os.environ.get("SRH_VERSION", "6.0.0")
+        namespace.get("APP_VERSION") or os.environ.get("SRH_VERSION", "6.0.1")
     )
     return app_name, app_version
 

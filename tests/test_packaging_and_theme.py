@@ -188,7 +188,7 @@ print("THEME_TOKENS_ISOLATED_OK")
 class TestVersionAndPackaging:
     def test_version_matches_pyproject_toml(self):
         pyproject = tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))
-        assert pyproject["project"]["version"] == "6.0.0"
+        assert pyproject["project"]["version"] == "6.0.1"
         assert app_version.APP_VERSION == pyproject["project"]["version"]
         assert app_version.APP_NAME == "SuperReciteHelper"
         assert app_version.GITHUB_REPO_SLUG == f"{app_version.GITHUB_OWNER}/{app_version.GITHUB_REPO}"

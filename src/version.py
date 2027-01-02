@@ -3,7 +3,7 @@
 """应用版本与仓库元信息单一数据源。"""
 
 APP_NAME = "SuperReciteHelper"
-APP_VERSION = "6.0.0"
+APP_VERSION = "6.0.1"
 GITHUB_OWNER = "duyaOmega"
 GITHUB_REPO = "SuperReciteHelper"
 GITHUB_REPO_SLUG = "duyaOmega/SuperReciteHelper"

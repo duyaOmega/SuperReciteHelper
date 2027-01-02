@@ -3,7 +3,7 @@
 """纯 Python 主题设计 Token（零 PyQt6 依赖，可供桌面端与 Web 构建脚本共享）。"""
 
 FONT_SCALE_MIN = 0.85
-FONT_SCALE_MAX = 1.35
+FONT_SCALE_MAX = 1.50
 FONT_SCALE_DEFAULT = 1.0
 
 LIGHT = {
@@ -115,14 +115,14 @@ THEMES = {"light": LIGHT, "dark": DARK}
 TYPOGRAPHY = {
     "font_family": '"Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif',
     "mono_family": '"JetBrains Mono", "Cascadia Code", "Consolas", "SFMono-Regular", monospace',
-    "size_xs": 11,
-    "size_sm": 12,
-    "size_md": 13,
-    "size_base": 14,
-    "size_lg": 15,
-    "size_xl": 18,
-    "size_2xl": 20,
-    "line_height": 1.6,
+    "size_xs": 12,
+    "size_sm": 13,
+    "size_md": 14,
+    "size_base": 15,
+    "size_lg": 17,
+    "size_xl": 20,
+    "size_2xl": 22,
+    "line_height": 1.65,
 }
 
 SPACING = {
@@ -141,7 +141,7 @@ SPACING = {
 
 
 def clamp_font_scale(scale) -> float:
-    """将字体缩放比例限制在 [0.85, 1.35] 安全范围内。"""
+    """将字体缩放比例限制在 [FONT_SCALE_MIN, FONT_SCALE_MAX] 安全范围内。"""
     try:
         val = float(scale)
     except (TypeError, ValueError):

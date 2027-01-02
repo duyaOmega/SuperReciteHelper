@@ -206,11 +206,12 @@ class SettingsDialog(QDialog):
         self.scale_slider.setPageStep(5)
         self.scale_slider.setTickInterval(10)
         self.scale_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
-        self.scale_slider.valueChanged.connect(self._on_live_appearance_change)
+        self.scale_slider.valueChanged.connect(self._on_scale_slider_changed)
+        self.scale_slider.sliderReleased.connect(self._on_live_appearance_change)
         sl.addWidget(self.scale_slider, 1)
 
         self.scale_value_lbl = QLabel("100%")
-        self.scale_value_lbl.setMinimumWidth(46)
+        self.scale_value_lbl.setMinimumWidth(theme.scale_px(56))
         self.scale_value_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         sl.addWidget(self.scale_value_lbl)
 
@@ -351,7 +352,7 @@ class SettingsDialog(QDialog):
 
         self.toggle_key_btn = QPushButton("显示")
         self.toggle_key_btn.setCheckable(True)
-        self.toggle_key_btn.setFixedWidth(60)
+        self.toggle_key_btn.setFixedWidth(theme.scale_px(64))
         self.toggle_key_btn.toggled.connect(self._toggle_api_key_visibility)
         kl.addWidget(self.toggle_key_btn)
         form.addRow("API Key：", key_row)
@@ -359,7 +360,7 @@ class SettingsDialog(QDialog):
         self.timeout_spin = QSpinBox()
         self.timeout_spin.setRange(10, 300)
         self.timeout_spin.setSuffix(" 秒")
-        self.timeout_spin.setFixedWidth(120)
+        self.timeout_spin.setFixedWidth(theme.scale_px(124))
         form.addRow("超时时间：", self.timeout_spin)
 
         layout.addLayout(form)
@@ -445,11 +446,36 @@ class SettingsDialog(QDialog):
             return pref
         return theme.initial(app, None)
 
+    def _update_preview_card_scale(self, scale: float):
+        """拖动滑块期间仅轻量更新预览卡片与百分比，避免逐像素重建主窗口导致卡顿。"""
+        tk = theme.tokens()
+        fs_sm = theme.scale_px(theme.TYPOGRAPHY["size_sm"], scale)
+        fs_base = theme.scale_px(theme.TYPOGRAPHY["size_base"], scale)
+        self.scale_value_lbl.setText(f"{int(round(scale * 100))}%")
+        self.scale_value_lbl.setMinimumWidth(theme.scale_px(56, scale))
+        self.preview_title.setStyleSheet(
+            f"font-size: {fs_sm}px; font-weight: 600; color: {tk['primary']}; border: none; background: transparent;"
+        )
+        self.preview_body.setStyleSheet(
+            f"font-size: {fs_base}px; color: {tk['text']}; border: none; background: transparent;"
+        )
+
+    def _on_scale_slider_changed(self, *_):
+        scale = self._selected_font_scale()
+        self._update_preview_card_scale(scale)
+        # 鼠标拖动中仅更新本地预览卡片，松手（sliderReleased）后一次性应用到全局与主窗口；
+        # 点击滑轨 / 键盘步进 / 点击「默认」或脚本调用 setValue() 时立即可见。
+        if self.scale_slider.isSliderDown():
+            return
+        self._on_live_appearance_change()
+
     def _on_live_appearance_change(self, *_):
         scale = self._selected_font_scale()
         self.scale_value_lbl.setText(f"{int(round(scale * 100))}%")
         pref = str(self.theme_combo.currentData() or "system")
         resolved = self._resolved_theme_name(pref)
+        if resolved == theme.active_name() and abs(scale - theme.get_font_scale()) < 1e-6:
+            return
         app = QApplication.instance()
         theme.apply(app, resolved, font_scale=scale)
         self._apply_dialog_styles()
@@ -457,12 +483,22 @@ class SettingsDialog(QDialog):
             self._on_appearance_changed()
 
     def _apply_dialog_styles(self):
+        self.setUpdatesEnabled(False)
+        try:
+            self._apply_dialog_styles_inner()
+        finally:
+            self.setUpdatesEnabled(True)
+
+    def _apply_dialog_styles_inner(self):
         tk = theme.tokens()
         cs = theme.build_component_styles(tk)
         fs_sm = theme.scale_px(theme.TYPOGRAPHY["size_sm"])
         fs_md = theme.scale_px(theme.TYPOGRAPHY["size_md"])
         fs_base = theme.scale_px(theme.TYPOGRAPHY["size_base"])
         fs_lg = theme.scale_px(theme.TYPOGRAPHY["size_lg"])
+        self.scale_value_lbl.setMinimumWidth(theme.scale_px(56))
+        self.toggle_key_btn.setFixedWidth(theme.scale_px(64))
+        self.timeout_spin.setFixedWidth(theme.scale_px(124))
 
         self.setStyleSheet(
             f"QDialog {{ background: {tk['surface']}; color: {tk['text']}; }}"
@@ -544,12 +580,14 @@ class SettingsDialog(QDialog):
         try:
             cfg = self._current_llm_config()
         except ValueError as exc:
-            self.test_status_lbl.setStyleSheet(f"color: {tk['err_text']}; font-weight: 600;")
+            fs_sm = theme.scale_px(theme.TYPOGRAPHY["size_sm"])
+            self.test_status_lbl.setStyleSheet(f"font-size: {fs_sm}px; color: {tk['err_text']}; font-weight: 600;")
             self.test_status_lbl.setText(f"✗ {exc}")
             return
+        fs_sm = theme.scale_px(theme.TYPOGRAPHY["size_sm"])
         self.test_conn_btn.setEnabled(False)
         self.test_conn_btn.setText("测试中...")
-        self.test_status_lbl.setStyleSheet(f"color: {tk['muted']};")
+        self.test_status_lbl.setStyleSheet(f"font-size: {fs_sm}px; color: {tk['muted']};")
         self.test_status_lbl.setText(f"正在连接 {cfg.model}...")
 
         self._test_thread = LLMConnectionTestThread(cfg, self)
@@ -559,11 +597,12 @@ class SettingsDialog(QDialog):
 
     def _on_llm_test_finished(self, ok: bool, message: str):
         tk = theme.tokens()
+        fs_sm = theme.scale_px(theme.TYPOGRAPHY["size_sm"])
         self.test_conn_btn.setEnabled(True)
         self.test_conn_btn.setText("测试连接")
         color = tk["ok_text"] if ok else tk["err_text"]
         prefix = "✓ " if ok else "✗ "
-        self.test_status_lbl.setStyleSheet(f"color: {color}; font-weight: 600;")
+        self.test_status_lbl.setStyleSheet(f"font-size: {fs_sm}px; color: {color}; font-weight: 600;")
         self.test_status_lbl.setText(f"{prefix}{message}")
 
     def _on_llm_thread_cleanup(self):

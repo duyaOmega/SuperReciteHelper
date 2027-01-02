@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "super-recite-helper"
-version = "6.0.0"
+version = "6.0.1"
 description = "智能题库解析与刷题记忆助手（PyQt6 桌面端 + Pyodide 网页端）"
 readme = "README.md"
 requires-python = ">=3.10"
